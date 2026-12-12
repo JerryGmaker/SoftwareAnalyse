@@ -5,7 +5,7 @@ const issues = {METADATA:'资料错误',IDENTITY:'人物或身份关联问题',D
 const text = (title,name,value) => field(title,name,{value,type:'textarea',required:true,maxLength:4000});
 const url = value => field('核验证据网址','evidenceUrl',{value,type:'url',required:true,maxLength:2048});
 
-export async function mountFeedback(host, {api,status,signal,user,state = {},account}) {
+export async function mountFeedback(host, {api,status,signal,user,state = {},account,icon}) {
   const composer = node('section',null,'directory-surface feedback-composer');
   const queue = node('div');
   const detail = node('section',null,'directory-surface feedback-record');
@@ -139,8 +139,9 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
     const layout = node('div',null,'feedback-layout');
     const create = button('新建反馈',compose);
     create.className = 'primary-button';
-    composer.append(node('h2','反馈资料问题'),node('p','可反馈成果或学者资料中的错误、重复记录、身份关联问题与失效链接。'),
-      node('p','请准备成果或学者编号，以及可供核验的公开网址。'),create);
+    if (icon) composer.append(icon('feedback'));
+    composer.append(node('h2','反馈资料问题'),node('p','发现署名有误、重复记录或链接失效？'),
+      node('p','提交成果或学者编号，附上可核验的公开网址。'),create);
     if (account) composer.append(account);
     const progress = form([
       field('受理编号','number',{required:true,maxLength:36}),
@@ -152,7 +153,7 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
       if (!signal.aborted) show(item,receipt);
     },lookupStatus);
     progress.autocomplete = 'off';
-    lookup.append(node('h2','凭据查询'),node('p','使用提交时获得的编号和凭据查看处理进度。'),progress,lookupStatus);
+    lookup.append(node('h2','凭据查询'),node('p','用提交时获得的编号和凭据查看进度。'),progress,lookupStatus);
     layout.append(composer,lookup);
     host.append(layout);
   }

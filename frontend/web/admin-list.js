@@ -35,6 +35,7 @@ export function listView(host, view, endpoint, options = {}) {
   const {filters = [], rowLabel = row => row.title || row.name || row.id || row.targetLabel, show, rowsKey = 'items', metrics = []} = options;
   const results = node('div',null,'migration-stack');
   const details = node('div',null,'migration-stack');
+  results.classList.add('queue-results');
   let scope = {}, snapshot, generation = 0;
   async function load(page = 0) {
     const ticket = ++generation;
@@ -42,7 +43,7 @@ export function listView(host, view, endpoint, options = {}) {
     if (view.signal.aborted || ticket !== generation) return;
     snapshot = data.snapshot;
     const rows = data[rowsKey] || [];
-    const list = node('div',null,'migration-stack');
+    const list = node('div',null,'queue-rows');
     for (const row of rows) {
       const item = node('article');
       const selected = async () => {
@@ -53,24 +54,34 @@ export function listView(host, view, endpoint, options = {}) {
       };
       const label = rowLabel(row);
       item.append(button(label || '查看记录',open(view,selected)));
-      if (row.state || row.lifecycleState || row.revision != null)
-        item.append(node('p',[row.state || row.lifecycleState,row.revision != null ? 'R' + row.revision : ''].filter(Boolean).join(' · ')));
+      if (row.state || row.lifecycleState || row.revision != null) {
+        const labels = {ACTIVE:'有效',RETRACTED:'已失效',DELETED:'已删除',OPEN:'待处理',REJECTED:'已驳回',ADOPTED:'已采纳',KEPT:'保留未匹配'};
+        const state = row.state || row.lifecycleState;
+        item.append(node('p',[labels[state] || state,row.revision != null ? 'R' + row.revision : ''].filter(Boolean).join(' · ')));
+      }
       list.append(item);
     }
     results.replaceChildren();
     if (metrics.length) results.append(facts(metrics.map(([label,key]) => [label,data[key]])));
-    results.append(rows.length ? list : node('p','暂无记录。'), paging(data, page => open(view,() => load(page))()));
+    results.append(rows.length ? list : node('p','暂无记录','queue-empty'));
+    if (data.page > 0 || data.total > data.size) results.append(paging(data, page => open(view,() => load(page))()));
   }
-  if (filters.length) host.append(form(filters,'查找',async values => {
-    scope = Object.fromEntries(values);
-    snapshot = undefined;
-    details.replaceChildren();
-    await load();
-  },view.status));
-  host.append(controls(button('刷新列表',open(view,() => {
+  const refresh = button('刷新列表',open(view,() => {
     snapshot = undefined;
     details.replaceChildren();
     return load();
-  }))),results,details);
+  }));
+  if (filters.length) {
+    const search = form(filters,'查找',async values => {
+      scope = Object.fromEntries(values);
+      snapshot = undefined;
+      details.replaceChildren();
+      await load();
+    },view.status);
+    search.classList.add('queue-filter');
+    search.append(controls(search.querySelector('button[type=submit]'),refresh));
+    host.append(search);
+  } else host.append(controls(refresh));
+  host.append(results,details);
   return load;
 }

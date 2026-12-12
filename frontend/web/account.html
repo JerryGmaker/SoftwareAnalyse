@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="portal.css">
   <link rel="stylesheet" href="workspace.css">
   <link rel="stylesheet" href="migration.css">
+  <script defer src="constellation.js"></script>
   <script defer src="paper-tools.js"></script>
   <script type="module" src="account.js"></script>
 </head>
@@ -27,18 +28,19 @@
     </div>
   </header>
   <main class="account-main" id="account-main" tabindex="-1">
-    <section class="auth-shell" id="auth-panel" aria-labelledby="auth-heading">
+    <noscript>请在浏览器中启用 JavaScript 以使用账号工作台。</noscript>
+    <p class="loading-state" role="status">正在读取登录状态…</p>
+    <section class="auth-shell" id="auth-panel" aria-labelledby="auth-heading" hidden>
       <div class="auth-cover">
-        <p class="auth-kicker" lang="en">Research workspace</p>
-        <h2>个人研究空间</h2>
-        <p id="auth-intro">按研究主题整理文献，记录阅读进度，随时回到上一次检索。</p>
+        <div class="constellation" aria-hidden="true"></div>
+        <div class="auth-copy">
+          <p class="auth-kicker" lang="en" data-icon="nodes">Research workspace</p>
+          <h2>个人<span>研究空间</span></h2>
+          <p id="auth-intro">整理收藏，跟进阅读，回到上一次检索。</p>
+        </div>
       </div>
       <div class="auth-card">
         <h1 id="auth-heading" tabindex="-1">登录工作台</h1>
-        <nav class="auth-switch" aria-label="账号操作">
-          <a href="#login" id="login-tab" aria-current="page">登录</a>
-          <a href="#register" id="register-tab">注册</a>
-        </nav>
         <form class="auth-form" id="login-form" method="post">
           <div class="form-field">
             <label for="login-name">用户名</label>
@@ -53,8 +55,8 @@
               <label class="password-toggle" data-icon="eye"><input type="checkbox" aria-label="显示密码"></label>
             </div>
           </div>
-          <label class="remember-login"><input name="remember" type="checkbox"> 在此浏览器记住登录 30 天</label>
-          <button class="primary-button" type="submit" disabled>登录</button>
+          <label class="remember-login"><input name="remember" type="checkbox"> 在此浏览器保持登录 30 天</label>
+          <button class="primary-button" type="submit" data-icon="next" disabled>登录</button>
         </form>
         <form class="auth-form" id="register-form" method="post" hidden>
           <div class="form-field">
@@ -62,7 +64,7 @@
             <div class="auth-input" data-icon="profile">
               <input id="register-name" name="username" autocomplete="username" placeholder="设置用户名" minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\-]{3,40}" aria-describedby="username-help" required>
             </div>
-            <small id="username-help">3–40 个字符，可使用字母、数字、点、下划线和短横线。</small>
+            <small id="username-help">3–40 位，可用字母、数字、点、下划线和短横线</small>
           </div>
           <div class="form-field">
             <label for="register-display">显示名称</label>
@@ -76,16 +78,30 @@
               <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="设置登录密码" minlength="12" maxlength="128" aria-describedby="password-help" required>
               <label class="password-toggle" data-icon="eye"><input type="checkbox" aria-label="显示密码"></label>
             </div>
-            <small id="password-help">使用 12–128 个字符。</small>
+            <small id="password-help">使用 12–128 个字符</small>
           </div>
-          <button class="primary-button" type="submit" disabled>注册账号</button>
+          <button class="primary-button" type="submit" data-icon="next" disabled>注册账号</button>
         </form>
         <p class="form-message" id="auth-message" role="status" aria-live="polite"></p>
-        <noscript>请在浏览器中启用 JavaScript 以使用账号工作台。</noscript>
+        <nav class="auth-switch" aria-label="账号操作">
+          <p hidden>已有账号？<a href="#login" id="login-tab">登录</a></p>
+          <p>还没有账号？<a href="#register" id="register-tab">注册</a></p>
+        </nav>
       </div>
     </section>
     <section class="workspace-shell" id="workspace-panel" aria-labelledby="workspace-title" hidden>
       <div class="workspace-heading">
+        <svg class="desk-wave" aria-hidden="true" viewBox="0 0 640 98" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
+              <stop stop-color="#849aff" stop-opacity="0"/>
+              <stop offset=".35" stop-color="#627eff"/>
+              <stop offset=".65" stop-color="#ac85ff"/>
+              <stop offset="1" stop-color="#8f86ff" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <path stroke="url(#trace)" fill="none"></path>
+        </svg>
         <div class="workspace-avatar" aria-hidden="true"></div>
         <div class="workspace-identity">
           <h1 id="workspace-title" tabindex="-1">个人工作台</h1>
@@ -96,11 +112,12 @@
       <div class="workspace-grid">
         <nav class="desk-nav" aria-label="工作台功能">
           <div class="desk-nav-group">
-            <button type="button" data-desk="workspace" data-icon="workspace">业务办理</button>
+            <button type="button" data-desk="workspace" data-icon="workspace">工作概览</button>
             <button type="button" data-desk="library" data-icon="library">我的收藏</button>
             <button type="button" data-desk="reading" data-icon="reading">阅读记录</button>
             <button type="button" data-desk="searches" data-icon="searches">检索历史</button>
           </div>
+          <p class="desk-section-label">工作台工具</p>
           <div class="desk-nav-group" id="desk-tools"></div>
         </nav>
         <div class="workspace-body">

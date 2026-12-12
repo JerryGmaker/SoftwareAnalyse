@@ -19,6 +19,12 @@ const symbols = {
   refresh:'M21 4v6h-6m6-1A9 9 0 0 0 4 8m-1 12v-6h6m-6 1a9 9 0 0 0 17 1',
   plus:'M12 5v14M5 12h14',
   back:'M20 12H4m7-7-7 7 7 7',
+  next:'M4 12h16m-7-7 7 7-7 7',
+  nodes:'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM8 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM22 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM10.5 8 6.5 15M13.5 8l4 7M8 18h8',
+  search:'M17.5 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
+  folder:'M2 7V5q0-1 1-1h6l3 3h9q1 0 1 1v10q0 2-2 2H4q-2 0-2-2V7Z',
+  remove:'M3 6h18M9 6V3h6v3m-10 0 1 13q0 2 2 2h8q2 0 2-2l1-13M10 10v7m4-7v7',
+  arrow:'M5 19 19 5M6 5h13v13',
   inbox:'M3 14 6 5h12l3 9v5H3Zm0 0h5l2 2h4l2-2h5'
 };
 
@@ -41,12 +47,12 @@ export function deskEmpty(title, hint, icon = 'inbox') {
 
 export async function loadOverview(host, {api, signal}, admin) {
   try {
-    const data = await api(admin ? '/api/admin/dashboard' : '/api/me/library?section=search');
+    const data = await api(admin ? '/api/admin/dashboard' : '/api/me/library?section=reading');
     if (signal.aborted) return;
     const metrics = admin ? [
       ['feedback','待处理反馈',data.feedbackPending],
-      ['admin','题录冲突',data.openConflicts],
-      ['admin','消歧待复核',data.matchOpen]
+      ['admin/conflicts','题录冲突',data.openConflicts,'outcomes'],
+      ['admin/matches','消歧待复核',data.matchOpen,'nodes']
     ] : [
       ['library','收藏成果',data.counts?.favorites],
       ['reading','阅读记录',data.counts?.reading],
@@ -54,14 +60,59 @@ export async function loadOverview(host, {api, signal}, admin) {
     ];
     if (metrics.some(([, , count]) => !Number.isFinite(count))) return;
     const list = node('div',null,'desk-overview');
-    for (const [route, label, count] of metrics) {
+    for (const [route, label, count, icon = route] of metrics) {
       const item = node('a');
       item.href = '#' + route;
-      item.append(deskIcon(route), node('span',label), node('strong',count.toLocaleString('zh-CN')));
+      item.append(deskIcon(icon), node('span',label), node('strong',count.toLocaleString('zh-CN')),deskIcon('arrow'));
       list.append(item);
     }
     host.before(list);
+    if (!admin) host.before(readingPreview(data.items));
   } catch { /* The claims list remains usable if optional counts fail. */ }
+}
+
+function catalogHome() {
+  return new URL(document.querySelector('.brand').href).searchParams.get('dataset') === 'demo' ? './?dataset=demo' : './';
+}
+
+function readingPreview(items = []) {
+  const recent = items.filter(item => item.id).slice(0,2);
+  const panel = node('section',null,'desk-panel reading-preview');
+  if (recent.length) {
+    const heading = node('div',null,'desk-heading');
+    const all = link('全部记录','#reading');
+    all.append(deskIcon('next'));
+    heading.append(node('h2','最近阅读'),all);
+    panel.append(heading);
+    for (const item of recent) {
+      const record = node('article');
+      const title = libraryTitle(item.title, workUrl(item));
+      const progress = node('span',item.progress + '%');
+      record.append(title,progressMeter(item.progress),progress);
+      panel.append(record);
+    }
+  } else {
+    const search = node('form',null,'desk-search');
+    search.action = './';
+    search.setAttribute('role','search');
+    const query = node('input');
+    query.type = 'search';
+    query.name = 'q';
+    query.placeholder = '输入题名、关键词或 DOI';
+    query.setAttribute('aria-label','检索成果');
+    const submit = node('button','检索','primary-button');
+    submit.type = 'submit';
+    if (catalogHome().includes('dataset=demo')) {
+      const dataset = node('input');
+      dataset.type = 'hidden';
+      dataset.name = 'dataset';
+      dataset.value = 'demo';
+      search.append(dataset);
+    }
+    search.append(deskIcon('search'),query,submit);
+    panel.append(node('h2','查找成果'),search);
+  }
+  return panel;
 }
 
 export function mountProfile(host, {api, status, signal, user, refreshUser}) {
@@ -168,25 +219,37 @@ function historyEntry(article, item) {
   const url = './?' + query;
   const heading = libraryTitle(query.get('q') || query.get('booleanQuery') || fields[0] || '组合检索', url);
   article.append(heading, metadata([dateLabel(item.searchedAt), query.get('dataset') === 'demo' ? '演示数据' : '真实数据']));
-  if (fields.length > 1) article.append(node('p', fields.join('，')));
-  return link('再次检索', url);
+  if (fields.length > 1) {
+    const filters = node('p',null,'query-criteria');
+    for (const value of fields) filters.append(node('span',value));
+    article.append(filters);
+  }
+  const replay = link('再次检索', url);
+  replay.prepend(deskIcon('search'));
+  return replay;
 }
+
+function workUrl(item) { return './?' + params({work:item.id, dataset:item.simulated ? 'demo' : 'real'}); }
 
 function workEntry(article, item) {
   if (!item.id) {
     article.append(node('h3','该成果已移除'));
     return;
   }
-  const heading = libraryTitle(item.title, './?' + params({work:item.id, dataset:item.simulated ? 'demo' : 'real'}));
+  const heading = libraryTitle(item.title, workUrl(item));
   article.append(heading, metadata([types[item.type], item.simulated ? '演示数据' : '真实数据',
     item.lifecycleState === 'RETRACTED' && '已撤回', item.venue, item.year, dateLabel(item.savedAt ?? item.readAt)]));
 }
 
-function progressEditor(item, status, post) {
-  const meter = node('progress', item.progress + '%', 'library-progress');
+function progressMeter(value) {
+  const meter = node('progress', value + '%', 'library-progress');
   meter.max = 100;
-  meter.value = item.progress;
+  meter.value = value;
   meter.setAttribute('aria-label','阅读进度');
+  return meter;
+}
+
+function progressEditor(item, status, post) {
   const percent = field('进度（%）', 'progress', {type:'number', value:item.progress, required:true});
   const input = percent.querySelector('input');
   input.min = '0';
@@ -194,7 +257,7 @@ function progressEditor(item, status, post) {
   input.step = '1';
   const editor = form([percent], '保存进度', values =>
     post('reading', {workId:item.entryId, progress:Number(values.get('progress'))}, '已更新阅读进度。'), status);
-  return controls(meter, disclosure('已读 ' + item.progress + '% · 更新进度', editor));
+  return disclosure('已读 ' + item.progress + '% · 更新进度', editor);
 }
 
 function favoriteEditor(item, status, post) {
@@ -212,6 +275,9 @@ export function mountLibrary(host, {request, section}) {
   const status = node('p', '', 'notice');
   status.setAttribute('role','status');
   const body = node('div');
+  body.addEventListener('toggle',event => {
+    if (event.target.matches('details[open]')) event.target.scrollIntoView({block:'nearest'});
+  },true);
   panel.append(status, body);
   host.replaceChildren(panel);
   const api = '/api/me/library';
@@ -234,16 +300,20 @@ export function mountLibrary(host, {request, section}) {
       body.replaceChildren();
       const heading = node('div', null, 'desk-heading');
       const total = result.counts[section];
-      heading.append(node('h2', libraryTitles[section] + '（' + total + '）'), link('查找成果', './'));
+      const title = node('h2',libraryTitles[section]);
+      title.append(node('span','（' + total + '）','library-total'));
+      const find = link('查找成果',catalogHome());
+      find.prepend(deskIcon('search'));
+      heading.append(title,find);
       body.append(heading);
       if (section === 'favorites') {
         if (total) renderFolders(result);
       }
-      else {
-        const help = section === 'search' ? '保留最近 100 组站内检索条件。再次检索时，从最新目录的第一页开始。'
-          : '打开站内成果详情后自动记录。阅读进度由你手动填写。';
+      else if (total) {
+        const help = section === 'search' ? '保留最近 100 组条件，再次检索使用最新目录。'
+          : '自动记录浏览过的成果，可手动更新进度。';
         const bar = controls(node('span',help,'library-meta'));
-        if (total) bar.append(action('清空' + libraryTitles[section], () => {
+        bar.append(action('清空' + libraryTitles[section], () => {
           if (window.confirm('确认清空全部' + libraryTitles[section] + '？收藏不会受影响。'))
             return post('clear',{section},'已清空' + libraryTitles[section] + '。');
         }));
@@ -251,9 +321,9 @@ export function mountLibrary(host, {request, section}) {
       }
       if (!result.items.length) {
         const [title,hint,icon] = total ? ['没有符合筛选的收藏','试试其他文件夹，或重置标签筛选。','library'] : {
-          favorites:['还没有收藏','在检索结果或成果详情中点击“收藏”，即可加入文献库。','library'],
-          reading:['还没有阅读记录','打开一项成果详情后，可在这里标记进度。','reading'],
-          search:['还没有检索记录','可以先按关键词、作者或年份查找成果。','searches']
+          favorites:['还没有收藏','在检索结果或成果详情中点击“收藏”即可加入。','library'],
+          reading:['还没有阅读记录','打开成果详情后，可在这里标记进度。','reading'],
+          search:['还没有检索记录','检索后可在这里快速复用最近 100 组条件。','searches']
         }[section];
         body.append(deskEmpty(title,hint,icon));
         return;
@@ -267,9 +337,15 @@ export function mountLibrary(host, {request, section}) {
         else {
           workEntry(information,item);
           if (section === 'favorites') {
-            information.append(metadata([item.folder || '未分类', ...item.tags.split(',').filter(Boolean).map(t => '#' + t)]));
+            const labels = metadata([item.folder || '未分类', ...item.tags.split(',').filter(Boolean).map(t => '#' + t)]);
+            labels.classList.add('library-labels');
+            labels.prepend(deskIcon('folder'));
+            information.append(labels);
             if (item.id) actions.append(favoriteEditor(item,status,post));
-          } else if (item.id) actions.append(progressEditor(item,status,post));
+          } else if (item.id) {
+            information.append(progressMeter(item.progress));
+            actions.append(progressEditor(item,status,post));
+          }
         }
         const label = section === 'favorites' ? '取消收藏' : '删除记录';
         const remove = action(label, () => {
@@ -277,6 +353,7 @@ export function mountLibrary(host, {request, section}) {
           if (window.confirm(confirm)) return post('remove', {section, key:item.entryId || item.id}, '已' + label + '。');
         });
         remove.classList.add('library-remove');
+        remove.prepend(deskIcon('remove'));
         actions.append(remove);
         article.append(information, actions);
         list.append(article);

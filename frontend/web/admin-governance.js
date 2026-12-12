@@ -2,7 +2,7 @@ import {node, field, button, form, facts, disclosure, link, params, identifier a
 import {listView, open, post, json, uniqueRequest, reasonField, evidenceField} from './admin-list.js';
 import {correctionForm} from './special-claims.js';
 
-export function mountGovernance(host, view) {
+export function mountGovernance(host, view, showConflicts = false) {
   const lifecycle = node('section');
   const changes = node('section');
   const quality = node('section');
@@ -66,6 +66,7 @@ export function mountGovernance(host, view) {
       }
     });
   }
+  if (showConflicts) quality.parentElement.open = true;
 }
 
 async function workTools(host, view, workId) {

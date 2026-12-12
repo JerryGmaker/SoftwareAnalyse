@@ -137,6 +137,27 @@ async function run() {
     assert.equal(editions[0].baseRevision,2873);
     assert.equal(editions[0].publishAuthorized,true);
     await page.evaluate(() => sessionStorage.removeItem('academic-workspace-session'));
+    // Topic navigation is keyboard accessible. It must keep the current dataset.
+    await page.goto(home + '?dataset=demo');
+    await button('展开主题图谱').click();
+    const map = page.locator('.discovery-art .constellation');
+    await map.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+    assert.equal(await button('展开主题图谱').getAttribute('aria-expanded'),'false');
+    await page.setViewportSize({width:320,height:740});
+    await button('展开主题图谱').click();
+    await page.locator('[data-map-topic="data-mining"]').click();
+    await page.waitForURL(/topic=data-mining/);
+    assert.equal(await button('展开主题图谱').getAttribute('aria-expanded'),'false');
+    await page.locator('.preview-open').first().click();
+    await page.locator('.quick-reader .preview-abstract').waitFor();
+    assert.equal(await page.locator('.quick-reader h3').textContent(),paper.title);
+    assert.equal(searches.at(-1).get('dataset'),'demo');
+    await page.keyboard.press('Escape');
+    await page.locator('dialog.quick-reader').waitFor({state:'detached'});
+    assert.equal(await page.locator('.batch-tools select').isVisible(),false);
+    await page.setViewportSize({width:1280,height:800});
     // Keyboard search, accessible match text and an uninterrupted return from a paper.
     await page.goto(home + '?dataset=demo');
     await page.locator('.result-link').first().waitFor();
@@ -159,6 +180,7 @@ async function run() {
     await button('跳转').click();
     await page.locator('.page-count').filter({hasText:'第 3 '}).waitFor();
     assert.equal(searches.at(-1).get('page'),'2');
+    await page.locator('#advanced-search > summary').click();
     await page.locator('input[name=fromYear]').fill('2022');
     await page.locator('select[name=sort]').selectOption('year');
     await page.locator('#applied-filters a').filter({hasText:'2022'}).click();
