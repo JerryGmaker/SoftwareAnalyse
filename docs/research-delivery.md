@@ -67,4 +67,6 @@ node scripts/test-search-lab.cjs 18786
 
 `ResearchFlowTest` 覆盖访客、所有者、其他用户、组员和管理员，检查授权轮换、越权、导出隔离、过期目录、并发写入、退组、举报申诉、文件失效和任务控制。`StudyReaderTest` 检查相反结论、证据缺失、错误引句、隐私与限流。脚本 `test-research-flow.cjs` 另验分享二维码、移动端、跨库未匹配项、研读保存、团队批注和未登录访问。完整后端测试在 backend 目录执行 `.\gradlew.bat test`。CI 分别使用 H2、PostgreSQL 17、Chromium 和 Windows 桌面检查。
 
-迁移 V45 至 V52 新增专题、检索、个人工作台、账户、科研关系、机构、协作、研读结构。部署前备份，应用和前端使用同一构建。优先用配置关闭故障入口并保留数据。可将 `APP_READING_LISTS_ENABLED`、`APP_STUDIES_ENABLED`、`APP_TEAMS_ENABLED`、`APP_FORUM_ENABLED`、`APP_RESEARCH_FILES_ENABLED` 设为 false 并重启。关闭书单不影响选集核对。需要整体回退时恢复匹配的应用、静态资源和数据库副本，并核对迁移后产生的增量写入。生产数据、真实供应商额度、真实机构身份与外网分享须在获授权的部署环境另行验收。
+已上传并授权阅读的 PDF 可[在原页框选高亮](verification/research/pdf.png)，支持触屏、鼠标、键盘、页码跳转和换版提示。标注仅对创建人可见，阅览和标注均复查附件授权。受理的反馈在补充要求和处理结论产生时通知登录提交人。追踪成果的最新版本订阅可收到关联发布和撤销事件，暂停期间不推送。
+
+迁移 V45 至 V53 新增专题、检索、个人工作台、账户、科研关系、机构、协作、研读及私人 PDF 标注结构。部署前备份，应用和前端使用同一构建。优先用配置关闭故障入口并保留数据。可将 `APP_READING_LISTS_ENABLED`、`APP_STUDIES_ENABLED`、`APP_TEAMS_ENABLED`、`APP_FORUM_ENABLED`、`APP_RESEARCH_FILES_ENABLED` 设为 false 并重启。关闭书单不影响选集核对。需要整体回退时恢复匹配的应用、静态资源和数据库副本，并核对迁移后产生的增量写入。生产数据、真实供应商额度、真实机构身份与外网分享须在获授权的部署环境另行验收。 备份恢复报告的实测基线为 V52，未包含后续新增的 V53。

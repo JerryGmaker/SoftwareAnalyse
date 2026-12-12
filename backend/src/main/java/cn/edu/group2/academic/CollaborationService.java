@@ -215,6 +215,7 @@ public class CollaborationService implements ResearchBlockPolicy {
         db.update("DELETE FROM interaction_block WHERE owner_id=? OR target_id=?",id,id);
         db.update("DELETE FROM forum_vote WHERE voter_id=?",id);
         db.update("DELETE FROM research_file WHERE owner_id=?",id);
+        db.update("DELETE FROM private_pdf_mark WHERE user_id=?",id);
         db.update("DELETE FROM study_project WHERE user_id=?",id);
         db.update("UPDATE forum_post SET state='DELETED',body='',topic='' WHERE author_id=?",id);
     }

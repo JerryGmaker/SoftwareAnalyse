@@ -169,6 +169,20 @@ public class ResearchRelations {
             revoke?next:null,publish?Db.now():row.get("verifiedAt"),amend?v:row.get("submittedRevision"),decision.id);
         event(decision.id,decision.version+1,actor,decision.action,before,after,decision.reason,decision.evidenceUrl,next);
         if(publish||revoke) releases.publish(next);
+        if(publish||revoke) {
+            for(String field:List.of("workId","targetId")){
+                if(!(row.get(field) instanceof String workId))continue;
+                String dataset=db.count("SELECT COUNT(*) FROM work WHERE id=? AND simulated",workId)==1?"demo":"real";
+                String change=revoke?"关联已撤销":"OFFLINE".equals(row.get("accessState"))?"关联资源已下线":"关联有更新";
+                for(var sub:db.rows("""
+                    SELECT user_id,name FROM desk_subscription
+                    WHERE paused=FALSE AND mode='LATEST' AND query_string=? ORDER BY user_id,id
+                    ""","trackedWork="+workId+"&dataset="+dataset)){
+                    events.publish(text(sub.get("userId")),"SUBSCRIPTION",workId,"relation-"+next,
+                        "追踪成果的"+change+" · R"+next,"relations.html?dataset="+dataset+"&id="+workId,text(sub.get("name")));
+                }
+            }
+        }
         if(!applicant) events.publish(text(row.get("applicantId")),"REVIEW",decision.id,Integer.toString(decision.version+1),
             "成果关联审核进度已更新","relations.html?view=desk");
         return Map.of("id",decision.id,"state",after,"version",decision.version+1,"revision",next);

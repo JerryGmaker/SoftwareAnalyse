@@ -72,6 +72,7 @@ public class AccountPrivacy {
         result.put("studyEvidence",db.rows("SELECT e.* FROM study_evidence e JOIN study_project p ON p.id=e.project_id WHERE p.user_id=? ORDER BY e.project_id,e.ordinal",actor.id()));
         result.put("posts",db.rows("SELECT id,topic,body,work_id,edited_at FROM forum_post WHERE author_id=? AND state='LIVE'",actor.id()));
         result.put("files",db.rows("SELECT id,file_name,work_id,revision,permission_note,active FROM research_file WHERE owner_id=? AND team_id IS NULL",actor.id()));
+        result.put("pdfMarks",db.rows("SELECT * FROM private_pdf_mark WHERE user_id=?",actor.id()));
         return result;
     }
     record Closure(@NotBlank @Size(max=128) String password,@NotBlank String confirmation) {}

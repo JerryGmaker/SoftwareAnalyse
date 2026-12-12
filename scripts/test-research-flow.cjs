@@ -6,6 +6,21 @@ const port=Number(process.argv[2]||18786);
 if(!Number.isInteger(port)||port<18770||port>18789)throw Error('Choose an isolated demo port (18770–18789).');
 const base='http://127.0.0.1:'+port+'/api/';
 const home=base+'web/?dataset=demo';
+function demoDocument(){
+  const commands='0.2 0.3 0.7 rg 40 78 210 14 re f\n';
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Resources << >> /Contents 4 0 R >>',
+    '<< /Length '+commands.length+' >>\nstream\n'+commands+'endstream'];
+  let pdf='%PDF-1.4\n';
+  const offsets=objects.map((object,i)=>{
+    const start=pdf.length;
+    pdf+=(i+1)+' 0 obj\n'+object+'\nendobj\n';
+    return String(start).padStart(10,'0')+' 00000 n \n';
+  });
+  const table=pdf.length;
+  return Buffer.from(pdf+'xref\n0 5\n0000000000 65535 f \n'+offsets.join('')+
+    'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+table+'\n%%EOF\n');
+}
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
   try {
@@ -150,6 +165,31 @@ async function run(){
     await btn('发布批注').first().click();
     await p.getByText(/· 组会需核对数据集/).waitFor();
     await capture(p,'team');
+    const files=p.locator('.hub-entry details').first();
+    await files.locator('summary').click();
+    await files.locator('input[type=file]').setInputFiles({name:'example.pdf',mimeType:'application/pdf',buffer:demoDocument()});
+    await files.getByLabel(/授权依据/).fill('本组原创模拟图形');
+    p.once('dialog',d=>d.accept());
+    await files.getByRole('button',{name:'上传新版本'}).click();
+    const open=files.getByRole('button',{name:'阅读与高亮'});
+    await open.click();
+    const doc=p.locator('.pdf-paper');
+    await doc.locator('img').waitFor();
+    await doc.press('ArrowRight');
+    await doc.press('Shift+ArrowRight');
+    await p.getByLabel('私人批注（可选）').fill('这是我个人的标记');
+    await btn('保存高亮').click();
+    await p.getByText('高亮已保存。',{exact:true}).waitFor();
+    await p.locator('.pdf-reader').getByRole('button',{name:'关闭',exact:true}).click();
+    await open.click();
+    await p.getByText('这是我个人的标记',{exact:true}).waitFor();
+    await capture(p,'pdf');
+    await p.setViewportSize({width:390,height:844});
+    assert.ok(await p.locator('.pdf-reader').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    p.once('dialog',d=>d.accept());
+    await btn('删除高亮').click();
+    await p.getByText('高亮已删除。',{exact:true}).waitFor();
+    console.log('PASS PDF 上传、原页键盘框选、私人批注持久化、窄屏阅读、删除');
     await guest.goto(p.url());
     await guest.getByText('登录工作台').waitFor();
     assert.equal(await guest.getByText(/组会需核对数据集/).count(),0);

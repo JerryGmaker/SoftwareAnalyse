@@ -144,11 +144,45 @@ class ResearchFlowTest {
         var data=client.send(request(owner,path).GET().build(),HttpResponse.BodyHandlers.ofByteArray());
         assertTrue(data.headers().firstValue("Cache-Control").orElse("").contains("no-store"));
         assertArrayEquals(stream.toByteArray(),data.body());
+        var page=path+"/pages/1";
+        var mark=Map.of("x",35,"y",100,"width",350,"height",50,"note","私有高亮");
+        call(other,"GET",page,null,404);
+        call(owner,"POST",path+"/pages/2",mark,400);
+        call(owner,"POST",page,Map.of("x",950,"y",10,"width",250,"height",15,"note",""),400);
+        var key=post(owner,page,mark).get("id").asText();
+        var preview=get(owner,page);
+        assertEquals(1,preview.get("pages").asInt());
+        assertTrue(preview.get("png").asText().startsWith("iVBOR"));
+        assertEquals("私有高亮",preview.at("/marks/0/note").asText());
+        assertEquals(35,preview.at("/marks/0/x").asInt());
+        assertEquals(200,client.send(good,HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertTrue(get(owner,page).get("newer").asBoolean());
+        call(other,"DELETE",path+"/marks/"+key,null,404);
+        call(owner,"DELETE",path+"/marks/"+key,null,200);
+        assertEquals(0,get(owner,page).get("marks").size());
         call(other,"GET",path,null,404);
         call(other,"DELETE",path,null,404);
         assertEquals(0,get(other,"research-files?workId="+work).size());
         call(owner,"DELETE",path,null,200);
         call(owner,"GET",path,null,404);
+        call(owner,"GET",page,null,404);
+        String team=post(owner,"teams",Map.of("title","PDF 批注","dataset","demo")).get("id").asText();
+        String scope="teams/"+team;
+        post(owner,scope,Map.of("action","INVITE","username",second,"access","READER","version",1));
+        post(other,scope,Map.of("action","ACCEPT","version",2));
+        post(owner,scope,Map.of("action","ADD","version",3,"revision",revision,"workIds",ids));
+        var grouped=builder.uri(URI.create(good.uri()+"&team="+team)).build();
+        var upload=client.send(grouped,HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,upload.statusCode(),upload.body());
+        var teamFile="research-files/"+json.readTree(upload.body()).get("id").asText();
+        var groupPage=teamFile+"/pages/1";
+        var privateId=post(other,groupPage,mark).get("id").asText();
+        assertEquals(0,get(owner,groupPage).get("marks").size());
+        assertEquals(1,get(other,groupPage).get("marks").size());
+        call(owner,"DELETE",teamFile+"/marks/"+privateId,null,404);
+        post(other,scope,Map.of("action","LEAVE","version",4));
+        call(other,"GET",groupPage,null,403);
+        call(other,"GET",teamFile,null,403);
     }
 
     @Test void studyRequiresConsentAndKeepsProgressPrivate()throws Exception {

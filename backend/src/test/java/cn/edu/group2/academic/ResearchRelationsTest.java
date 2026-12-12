@@ -67,6 +67,23 @@ class ResearchRelationsTest {
     private static String doi() {return "10.5555/"+Db.id();}
     private JsonNode read(String work,Long at) {return json.valueToTree(graph.work(work,"demo",at,0));}
 
+    @Test void trackingResourcePublicationAndRevocationRespectsPause(){
+        String work=fixture("PAPER");
+        var subscriber=account("USER");
+        var paused=account("USER");
+        for(var who:List.of(subscriber,paused)){
+            db.update("""
+                INSERT INTO desk_subscription(id,user_id,name,query_string,mode,start_revision,last_revision,created_at,paused)
+                VALUES(?,?,?,?,'LATEST',?,?,?,?)
+                """,Db.id(),who.id(),"追踪代码","trackedWork="+work+"&dataset=demo",latest(),latest(),Db.now(),who==paused);
+        }
+        String code=submit(work,"CODE",null,null);
+        act(code,1,"APPROVE",admin);
+        act(code,2,"REVOKE",admin);
+        assertEquals(2,db.count("SELECT COUNT(*) FROM desk_message WHERE category='SUBSCRIPTION' AND user_id=?",subscriber.id()));
+        assertEquals(0,db.count("SELECT COUNT(*) FROM desk_message WHERE category='SUBSCRIPTION' AND user_id=?",paused.id()));
+    }
+
     @Test void approvedDirectionsVersionSwitchRevocationAndAudit() {
         String project=fixture("PROJECT"),paper=fixture("PAPER"),patent=fixture("PATENT"),award=fixture("AWARD");
         String preprint=paper(doi(),true,List.of(),Map.of(),List.of());

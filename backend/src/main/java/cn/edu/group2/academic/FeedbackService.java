@@ -9,7 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class FeedbackService {
     private final Db db;private final ImportService audit;private final SecureRandom random=new SecureRandom();
-    FeedbackService(Db db,ImportService audit) {this.db=db;this.audit=audit;}
+    private final WorkspaceEvents events;
+    FeedbackService(Db db,ImportService audit,WorkspaceEvents events) {this.db=db;this.audit=audit;this.events=events;}
     public record Create(@NotBlank String targetKind,@NotBlank @Size(max=80) String targetId,@NotBlank String issueType,
         @NotBlank @Size(max=4000) String description,@NotBlank @Size(max=2048) String evidenceUrl,
         @Size(max=36) String challengeId,@Size(max=10) String answer) {}
@@ -89,7 +90,12 @@ public class FeedbackService {
         }
         db.update("UPDATE public_feedback SET state=?,version=version+1,reason=?,updated_at=? WHERE id=?",after,input.reason(),now,id);
         db.update("INSERT INTO feedback_event VALUES(?,?,?,?,?,?,?)",id,input.version()+1,actor.id(),before,after,input.reason(),now);
-        audit.audit(actor.id(),id,"FEEDBACK_"+input.action(),before,after,input.reason());return detail(id,actor,null);
+        audit.audit(actor.id(),id,"FEEDBACK_"+input.action(),before,after,input.reason());
+        if(row.get("userId") instanceof String reporter && Set.of("RESOLVED","REJECTED","NEED_MORE_INFO").contains(after)){
+            String title=after.equals("NEED_MORE_INFO")?"反馈需要补充资料":"反馈处理结果已更新";
+            events.publish(reporter,"REVIEW",id,"feedback-"+(input.version()+1),title,"account.html#feedback");
+        }
+        return detail(id,actor,null);
     }
     private static void paging(int page,int size) {if(page<0||size<1||size>100) throw ApiException.bad("反馈页码从0开始，每页1–100条");}
 }
