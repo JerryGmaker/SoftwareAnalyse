@@ -140,12 +140,29 @@ export function mountCrawl(container, {request, onBack, signal}) {
   function dispose() { active = false; clearTimeout(timer); }
   signal?.addEventListener('abort', dispose, {once:true});
   container.querySelector('.desk-heading').append(button('返回工作台', () => { dispose(); onBack(); }));
+  const shortcuts = element('nav',null,'crawl-shortcuts');
+  shortcuts.setAttribute('aria-label','采集工具');
+  for (const [label,target] of [['新建采集',form],['账户额度',container.querySelector('[data-quota-accounts]')],
+      ['来源与计划',schedule],['任务列表',list.previousElementSibling],['开放全文',container.querySelector('#paper-documents-title')]]) {
+    const shortcut = button(label, () => {
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'start'});
+    });
+    if (target === schedule) {
+      shortcut.dataset.schedule = '';
+      shortcut.hidden = schedule.hidden;
+    }
+    shortcuts.append(shortcut);
+  }
+  form.before(shortcuts);
   const today = new Date();
   inputs.untilDate.max = inputs.fromDate.max = inputs.untilDate.value = today.toISOString().slice(0, 10);
   inputs.fromDate.value = new Date(today.getTime() - 6 * 86400000).toISOString().slice(0, 10);
 
   function renderSchedule(source) {
     schedule.hidden = !source;
+    shortcuts.querySelector('[data-schedule]').hidden = schedule.hidden;
     if (schedule.hidden || source === scheduleSource) return;
     scheduleSource = source;
     const openalex = source.id === 'openalex';
@@ -244,14 +261,48 @@ export function mountCrawl(container, {request, onBack, signal}) {
     if (pending.has(task.id)) return;
     pending.add(task.id);
     try {
-      await request(crawlApi + '/tasks/' + encodeURIComponent(task.id) + '/actions',
+      const updated = await request(crawlApi + '/tasks/' + encodeURIComponent(task.id) + '/actions',
         {method:'POST', body:{action:operation, version:task.version}, signal});
-      if (active) notice.textContent = {START:'任务已启动。服务器将在采集后发布成果。',STOP:'已请求停止，已提交页面保留。',RETRY:'已请求重试。'}[operation];
+      if (active) notice.textContent = {START:'任务已启动。服务器将在采集后发布成果。',
+        STOP:updated.state === 'STOPPED' ? '任务已停止，已提交页面保留。' : '已请求停止，正在等待执行器确认。',
+        RETRY:'已请求从上次提交的断点重试。'}[operation];
     } catch (error) {
-      if (active) notice.textContent = error.message;
+      if (active) notice.textContent = error.status === 403 ? '只有管理员可以操作采集任务。' : error.message;
     } finally {
       pending.delete(task.id);
-      if (active) loadTasks();
+      if (active) await loadTasks();
+    }
+  }
+
+  function taskActions(host, task, inDetail = false) {
+    const source = sources.find(item => item.id === task.sourceId);
+    if (task.applicationTask) {
+      host.append(element('small', '请在关联的补采申请中操作此任务。'));
+      return;
+    }
+    if (task.stopRequested && task.state === 'RUNNING') {
+      host.append(element('small','已请求停止，正在等待执行器确认。'));
+      return;
+    }
+    function add(label, operation) {
+      const control = button(label, async () => {
+        control.disabled = true;
+        const read = detailSeq;
+        await action(task,operation);
+        if (active && read === detailSeq && (inDetail || taskDetail.dataset.taskId === task.id))
+          await showTask(task.id);
+        control.disabled = false;
+      });
+      control.disabled = pending.has(task.id);
+      host.append(control);
+    }
+    if (['PENDING','RUNNING','RETRYING'].includes(task.state) && !task.stopRequested)
+      add(inDetail ? '请求停止' : '停止采集', 'STOP');
+    if (task.state === 'FAILED') {
+      if (task.retryBlock) host.append(element('small',task.retryBlock));
+      else if (!source?.enabled || !source.available || (source.id === 'openalex' && !source.apiKeyConfigured))
+        host.append(element('small','来源不可用，请先检查来源设置。'));
+      else if (!task.stopRequested) add(inDetail ? '重试失败任务' : '从断点重试', 'RETRY');
     }
   }
 
@@ -261,15 +312,14 @@ export function mountCrawl(container, {request, onBack, signal}) {
     try {
       const task = await request(path,{signal});
       if (!active || read !== detailSeq) return;
+      taskDetail.dataset.taskId = taskId;
       taskDetail.replaceChildren(element('h3','任务 ' + task.id),facts([
         ['状态',states[task.state] || task.state],['版本',task.version],['前序任务',task.parentTaskId],
         ['已提交页面',task.committedPages],['完成原因',task.completionReason],['错误',task.errorMessage]
       ]));
       const operations = element('div',null,'action-bar');
       operations.append(button('刷新任务详情',() => showTask(taskId)));
-      if (['PENDING','RUNNING','RETRYING'].includes(task.state) && !task.stopRequested)
-        operations.append(button('请求停止',async () => { await action(task,'STOP'); await showTask(taskId); }));
-      if (task.state === 'FAILED') operations.append(button('重试失败任务',async () => { await action(task,'RETRY'); await showTask(taskId); }));
+      taskActions(operations,task,true);
       if (['SUCCESS','FAILED','STOPPED'].includes(task.state)) operations.append(button('用作前序任务',() => {
         inputs.sourceId.value = task.sourceId;
         inputs.scope.value = task.doi ? 'doi' : 'search';
@@ -330,7 +380,9 @@ export function mountCrawl(container, {request, onBack, signal}) {
     const state = task.stopRequested && task.state === 'RUNNING' ? '等待停止'
       : task.runnable && task.state === 'PENDING' ? '排队中'
       : batchLimit ? '分批读取完成' : states[task.state] || task.state;
-    heading.append(element('strong', source?.name || task.sourceId), element('span',state,'state-tag'));
+    const badge = element('span',state,'state-tag');
+    badge.dataset.state = task.state;
+    heading.append(element('strong', source?.name || task.sourceId), badge);
     const cs = task.openAlexFieldId === 17 || task.scopeKey === 'openalex:primary_topic.field.id:17';
     const partitions = {AI_SOFTWARE:'人工智能与软件', OTHER_CS:'其他子领域'};
     const field = cs ? ['计算机科学',partitions[task.openAlexPartition]].filter(Boolean).join(' · ') : '';
@@ -345,12 +397,15 @@ export function mountCrawl(container, {request, onBack, signal}) {
     else if (task.errorCode || task.errorMessage) row.append(element('p',[task.errorCode,task.errorMessage].filter(Boolean).join(' · '),'notice'));
     else if (task.completionReason) row.append(element('p', completion[task.completionReason] || task.completionReason));
     if (source?.enabled && source.available && !(source.id === 'openalex' && !source.apiKeyConfigured)
-        && task.state === 'PENDING' && !task.runnable && !task.stopRequested) {
+        && task.state === 'PENDING' && !task.runnable && !task.stopRequested && !task.applicationTask) {
       const launch = button('启动采集', () => { launch.disabled = true; action(task); },true);
       launch.disabled = pending.has(task.id);
       row.append(launch);
     }
-    row.append(button('查看任务详情',() => showTask(task.id)));
+    const actions = element('div',null,'action-bar');
+    actions.append(button('查看任务详情',() => showTask(task.id)));
+    taskActions(actions,task);
+    row.append(actions);
     if (task.publicationRevision > 0) {
       const link = element('a','查看该版本公开目录');
       const params = new URLSearchParams({dataset:'real',revision:task.publicationRevision});

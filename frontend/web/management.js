@@ -4,7 +4,7 @@ import {mountGovernance, mountAuthorization} from './admin-governance.js';
 import {mountInstitutions, mountMatches} from './admin-directory.js';
 
 export function mountAdmin(host, view, navigateClaim) {
-  host.classList.add('migration-tools');
+  host.classList.add('migration-tools', 'admin-tools');
   const area = node('div');
   const tabs = [
     ['总览与待办', panel => overview(panel,view,navigateClaim)],
@@ -22,23 +22,45 @@ export function mountAdmin(host, view, navigateClaim) {
     open(view,() => tabs[index][1](panel))();
   }
   const buttons = tabs.map(([title],index) => button(title,() => select(index)));
-  host.append(controls(...buttons),area);
+  const tabsBar = controls(...buttons);
+  tabsBar.classList.add('admin-switch');
+  tabsBar.setAttribute('role','group');
+  tabsBar.setAttribute('aria-label','治理功能');
+  host.append(tabsBar,area);
   select(0);
 }
 
 async function overview(host, view, navigateClaim) {
   const [dashboard,stats] = await Promise.all([view.api('/api/admin/dashboard'),view.api('/api/admin/statistics')]);
   if (view.signal.aborted) return;
-  host.append(facts([
+  const metrics = facts([
     ['目录版本',stats.catalogRevision],['真实成果',stats.realCatalogTotal],['演示成果',stats.demoCatalogTotal],
     ['用户',stats.users],['科研人员',stats.researchers],['反馈待处理',dashboard.feedbackPending],
     ['题录冲突',dashboard.openConflicts],['消歧待复核',dashboard.matchOpen],['补采提醒',dashboard.indexAttention]
-  ]));
-  const rows = node('ul');
+  ]);
+  metrics.classList.add('admin-metrics');
+  host.append(metrics);
+  const rows = node('table',null,'review-table');
+  const heading = rows.createTHead().insertRow();
+  for (const name of ['申请类型','待审核','处理中','待补充']) {
+    const label = node('th',name);
+    label.scope = 'col';
+    heading.append(label);
+  }
+  const body = rows.createTBody();
   const labels = {IDENTITY:'身份认证',PORTAL:'认领门户',PORTAL_NEW:'新建门户',OUTCOME:'认领贡献',REVOKE:'撤销贡献',INDEX:'补采',INSTITUTION:'机构登记',SUPPLEMENT:'成果补录',CORRECTION:'题录纠错'};
-  for (const row of dashboard.claims) rows.append(node('li',(labels[row.kind] || row.kind) + ' · 待审核 ' + row.pending + ' · 处理中 ' + row.reviewing + ' · 待补充 ' + row.needsInfo));
+  for (const row of dashboard.claims) {
+    const line = body.insertRow();
+    const label = node('th',labels[row.kind] || row.kind);
+    label.scope = 'row';
+    line.append(label);
+    for (const count of [row.pending,row.reviewing,row.needsInfo]) line.append(node('td',count,count ? 'queue-active' : ''));
+  }
   const attention = node('section');
-  host.append(node('h3','各类申请待办'),rows,node('p',dashboard.notes),node('h3','补采异常任务'),attention);
+  const title = node('h3','各类申请待办');
+  title.id = 'queue-heading';
+  rows.setAttribute('aria-labelledby',title.id);
+  host.append(title,rows,node('p',dashboard.notes,'admin-note'),node('h3','补采异常任务'),attention);
   const load = listView(attention,view,'/api/admin/dashboard/index-attention',{
     rowLabel:row => row.targetLabel || row.id,
     show(out,row) { out.append(node('p',row.attention + (row.errorCode ? ' · ' + row.errorCode : '')),button('打开申请详情',() => navigateClaim(row.id))); }
@@ -48,10 +70,52 @@ async function overview(host, view, navigateClaim) {
 
 function history(host,view) {
   const imports = node('section'), audit = node('section');
-  host.append(node('h3','导入批次'),imports,node('h3','管理审计'),audit);
+  host.append(rankingImport(view),node('h3','导入批次'),imports,node('h3','管理审计'),audit);
   const loadImports = listView(imports,view,'/api/admin/imports',{rowLabel:row => (row.sourceName || '导入') + ' · ' + row.id});
   const loadAudit = listView(audit,view,'/api/admin/audit',{rowLabel:row => [row.action,row.actorName,row.objectId].filter(Boolean).join(' · ')});
   return Promise.all([loadImports(),loadAudit()]);
+}
+
+function rankingImport(view) {
+  const box = node('section');
+  const file = field('期刊分区名录（JSON）','edition',{type:'file',required:true});
+  file.querySelector('input').accept = '.json,application/json';
+  const permission = field('已核对并获准在本平台公开展示该名录','authorized',{type:'checkbox',required:true});
+  file.addEventListener('change', () => { permission.querySelector('input').checked = false; });
+  box.append(node('p','选择完整名录。文件须包含 scheme（JCR 或 CAS）、editionYear、sourceName、sourceUrl 和 entries。每条记录须有 venue、subject、tier。'),
+    node('p','成功发布后，新目录使用该体系的整份新名录。其他体系和旧快照保持原样。'),
+    form([file,permission],'核对并发布名录',async (values,operation) => {
+      const selected = values.get('edition');
+      if (!selected?.size || selected.size > 12 * 1024 * 1024) throw Error('请提供非空的 JSON 文件，最大 12 MB。');
+      let edition;
+      try { edition = JSON.parse(await selected.text()); }
+      catch { throw Error('文件不是有效的 UTF-8 JSON，请检查后重新选择。'); }
+      const {scheme,editionYear,sourceName,sourceUrl,entries} = edition || {};
+      if (!['JCR','CAS'].includes(scheme) || !Number.isInteger(editionYear) || editionYear < 1900 || editionYear > 2200 ||
+          ![sourceName,sourceUrl].every(v => typeof v === 'string' && v.trim()) ||
+          !Array.isArray(entries) || !entries.length || entries.length > 50000 || edition.withdraw) {
+        throw Error('名录体系、年份、来源或条目数不正确。请提供 1 至 50,000 条完整记录。');
+      }
+      const tierPattern = scheme === 'JCR' ? /^Q[1-4]$/ : /^[1-4]$/;
+      const clean = entries.map((row,i) => {
+        const {venue,subject,tier} = row || {};
+        if (![venue,subject,tier].every(v => typeof v === 'string' && v.trim()) || !tierPattern.test(tier))
+          throw Error('第 ' + (i+1) + ' 条的期刊、学科或分区不正确，请检查后重新选择。');
+        return {venue,subject,tier};
+      });
+      const {currentRevision} = await view.api('/api/admin/catalog-retention');
+      if (view.signal.aborted || !operation.isConnected || selected !== operation.elements.edition.files[0] ||
+          !operation.elements.authorized.checked) return;
+      const title = scheme === 'JCR' ? 'JCR' : '中科院';
+      const description = editionYear + ' 年 ' + title + ' 分区，共 ' + clean.length + ' 条';
+      if (!window.confirm('将在 R' + currentRevision + ' 的基础上整表替换' + title + '分区名录。\n' +
+        description + '\n' + sourceName + '\n' + sourceUrl + '\n确认公开发布？')) return;
+      const result = await view.api('/api/admin/journal-rankings/' + scheme,{method:'PUT',
+        body:{baseRevision:currentRevision,editionYear,sourceName,sourceUrl,publishAuthorized:true,entries:clean}});
+      operation.reset();
+      view.status.textContent = '已发布到 R' + result.revision + '，' + description + '。';
+    },view.status));
+  return disclosure('发布已授权的期刊分区名录',box);
 }
 
 function taskCatalog(task) {
@@ -60,6 +124,7 @@ function taskCatalog(task) {
   return './?' + params({
     q:filters.q, from:filters.from, to:filters.to, revision,dataset,
     type:criteria.types, scholar:criteria.scholars, institution:criteria.institutions, field:criteria.fields,
+    author:criteria.author,sourceInstitution:criteria.sourceInstitution,jcr:criteria.jcr,cas:criteria.cas,
     venue:criteria.venues,publisher:criteria.publishers,oa:criteria.oa,includeDescendants:criteria.includeDescendants,
     institutionScope:criteria.institutionScope,topic:criteria.topic,booleanQuery:criteria.booleanQuery,
     openFulltext:criteria.openFulltext,ccfTier:criteria.ccfTier,variant:criteria.variants,

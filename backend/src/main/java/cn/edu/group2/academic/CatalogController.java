@@ -16,8 +16,17 @@ public class CatalogController {
     private final SearchAgent searchAgent;
     private final FederatedPaperSearch external;
     private final PaperEnrichmentService enrichment;
-    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external,SearchAgent searchAgent,PaperEnrichmentService enrichment) {
+    private final JournalRankingService rankings;
+    private final AuthService auth;
+    CatalogController(CatalogService catalog,PaperAccessService papers,FederatedPaperSearch external,SearchAgent searchAgent,
+                      PaperEnrichmentService enrichment,JournalRankingService rankings,AuthService auth) {
         this.catalog=catalog;this.papers=papers;this.external=external;this.searchAgent=searchAgent;this.enrichment=enrichment;
+        this.rankings=rankings;this.auth=auth;
+    }
+    @PutMapping("/admin/journal-rankings/{scheme}")
+    Object publishRankings(jakarta.servlet.http.HttpServletRequest request,@PathVariable String scheme,
+                           @jakarta.validation.Valid @RequestBody JournalRankingService.Edition edition) {
+        return rankings.replace(scheme,edition,auth.require(request));
     }
     record ExpansionRequest(String q) {}
     @PostMapping("/works/expansions")
@@ -88,5 +97,7 @@ public class CatalogController {
         return catalog.scholars(q,dataset,institution,field,fieldScope,includeDescendants,page,size,revision);
     }
     @GetMapping("/papers/enrichment") Object paperEnrichment() {return enrichment.progress();}
-    @GetMapping("/reference") Object reference(@RequestParam(required=false) Long revision) {return catalog.referenceData(revision);}
+    @GetMapping("/reference") Object reference(@RequestParam(required=false) Long revision,@RequestParam(required=false) String dataset) {
+        return dataset==null?catalog.referenceData(revision):catalog.catalogOptions(revision,dataset);
+    }
 }

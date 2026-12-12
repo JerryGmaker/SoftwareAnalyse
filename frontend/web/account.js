@@ -1,4 +1,5 @@
-import { mountWorkspace } from './claims.js';
+import { mountWorkspace, workspaceTools } from './claims.js';
+import { mountLibrary, deskIcon } from './personal.js';
 
 const auth = document.querySelector('#auth-panel');
 const workspace = document.querySelector('#workspace-panel');
@@ -8,27 +9,55 @@ const registerForm = document.querySelector('#register-form');
 const authMessage = document.querySelector('#auth-message');
 const workspaceMessage = document.querySelector('#workspace-message');
 const logout = document.querySelector('#logout');
+const sections = new Map([['library','favorites'], ['reading','reading'], ['searches','search']]);
+const deskNav = document.querySelector('.desk-nav');
+const deskTools = document.querySelector('#desk-tools');
 const roleNames = { USER: '普通用户', RESEARCHER: '科研人员', ADMIN: '管理员' };
 const sessionKey = 'academic-workspace-session';
 const cookieRoutes = new Set(['/api/auth/login', '/api/auth/restore', '/api/auth/logout']);
 const tabStorage = (() => {
   try { return window.sessionStorage; } catch { return null; }
 })();
+function syncCatalogLinks(resume, dataset) {
+  for (const link of document.querySelectorAll('[data-catalog-nav]')) {
+    const target = new URL(link.href);
+    if (dataset === 'demo') target.searchParams.set('dataset','demo');
+    else target.searchParams.delete('dataset');
+    link.href = target.href;
+  }
+  document.querySelector('a.public-link').href = resume?.startsWith('?')
+    ? './' + resume : dataset === 'demo' ? './?dataset=demo' : './';
+}
 const catalogState = tabStorage?.getItem('academic-catalog-resume');
-if (catalogState?.startsWith('?')) document.querySelector('a.public-link').href = './' + catalogState;
+syncCatalogLinks(catalogState, new URLSearchParams(location.search).get('dataset')
+  ?? new URLSearchParams(catalogState || '').get('dataset'));
 let token = '';
 let user = null;
 let destroyWorkspace;
 let authAttempt;
 
+for (const item of document.querySelectorAll('[data-icon]')) item.prepend(deskIcon(item.dataset.icon));
+for (const toggle of document.querySelectorAll('.password-toggle input')) {
+  toggle.addEventListener('change', () => {
+    toggle.form.elements.password.type = toggle.checked ? 'text' : 'password';
+  });
+}
+
+function syncHeader(tab) {
+  const shelf = sections.has(tab);
+  document.querySelector(shelf ? '.workspace-link' : '.library-link').removeAttribute('aria-current');
+  document.querySelector(shelf ? '.library-link' : '.workspace-link').setAttribute('aria-current','page');
+}
+
 function showAuthForm() {
   if (user) return;
   authAttempt?.abort();
   const registration = location.hash === '#register';
+  syncHeader(location.hash.slice(1));
   document.querySelector('#auth-heading').textContent = registration ? '注册账号' : '登录工作台';
   document.querySelector('#auth-intro').textContent = registration
-    ? '注册后即可登录工作台，申请科研人员身份。'
-    : '登录后可提交申请，并查看办理进度。';
+    ? '建立个人文献库，申请科研人员身份后可认领和补录研究成果。'
+    : '按研究主题整理文献，记录阅读进度，随时回到上一次检索。';
   loginForm.hidden = registration;
   registerForm.hidden = !registration;
   document.querySelector('#login-tab').removeAttribute('aria-current');
@@ -36,13 +65,19 @@ function showAuthForm() {
   document.querySelector(registration ? '#register-tab' : '#login-tab').setAttribute('aria-current', 'page');
   for (const form of [loginForm, registerForm]) {
     form.elements.password.value = '';
+    form.elements.password.type = 'password';
+    form.querySelector('.password-toggle input').checked = false;
     form.querySelector('button').disabled = false;
   }
   authMessage.textContent = '';
+  delete authMessage.dataset.error;
 }
 
 function clearSession(message) {
   tabStorage?.removeItem(sessionKey);
+  tabStorage?.removeItem('academic-catalog-resume');
+  tabStorage?.removeItem('academic-last-catalog');
+  syncCatalogLinks();
   token = '';
   user = null;
   destroyWorkspace?.();
@@ -51,10 +86,13 @@ function clearSession(message) {
   workspace.hidden = true;
   workspaceMessage.textContent = '';
   document.querySelector('#workspace-user').textContent = '';
+  document.querySelector('.workspace-avatar').textContent = '';
+  deskTools.replaceChildren();
   auth.hidden = false;
-  history.replaceState(null, '', '#login');
+  history.replaceState(null, '', location.pathname + '#login');
   showAuthForm();
   authMessage.textContent = message;
+  if (message.includes('过期')) authMessage.dataset.error = 'true';
   document.querySelector('#login-name').focus();
 }
 
@@ -95,8 +133,22 @@ async function request(path, { method = 'GET', body, signal, recovering = false 
 }
 
 function renderIdentity() {
-  document.querySelector('#workspace-user').textContent =
-    (user.displayName || user.username) + ' · ' + (roleNames[user.role] || user.role);
+  const name = user.displayName || user.username;
+  const role = document.createElement('span');
+  role.className = 'workspace-role';
+  role.textContent = roleNames[user.role] || user.role;
+  document.querySelector('#workspace-user').replaceChildren(name,role);
+  document.querySelector('.workspace-avatar').textContent = Array.from(name.trim())[0]?.toUpperCase() || '';
+  document.querySelector('#workspace-title').textContent = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
+  deskTools.replaceChildren();
+  for (const [key,label] of Object.entries(workspaceTools(user))) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.dataset.desk = key;
+    item.append(deskIcon(key),label);
+    if (location.hash === '#' + key) item.setAttribute('aria-current','page');
+    deskTools.append(item);
+  }
 }
 
 async function refreshUser() {
@@ -111,11 +163,33 @@ function enterWorkspace(result) {
   token = result.token;
   try { tabStorage?.setItem(sessionKey, token); } catch { /* Keep the current page session if storage is full. */ }
   user = result.user;
+  const intent = new URL(location.href).searchParams;
+  if (tabStorage?.getItem(sessionKey) && /^[a-zA-Z0-9_-]{1,36}$/.test(intent.get('returnWork') || '')) {
+    const dataset = intent.get('dataset') === 'demo' ? 'demo' : 'real';
+    location.replace('./?' + new URLSearchParams({work:intent.get('returnWork'), dataset}));
+    return;
+  }
   auth.hidden = true;
   workspace.hidden = false;
   renderIdentity();
-  destroyWorkspace = mountWorkspace(content, { user, request, refreshUser });
+  displayDesk();
   document.querySelector('#workspace-title').focus();
+}
+
+function displayDesk() {
+  destroyWorkspace?.();
+  content.replaceChildren();
+  const tab = location.hash.slice(1);
+  const section = sections.get(tab);
+  syncHeader(tab);
+  const route = section || Object.hasOwn(workspaceTools(user),tab) ? tab : 'workspace';
+  for (const item of deskNav.querySelectorAll('[data-desk]')) {
+    if (item.dataset.desk === route) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  const onHome = () => { location.hash = 'workspace'; };
+  destroyWorkspace = section ? mountLibrary(content, {request, section})
+    : mountWorkspace(content, { user, request, refreshUser, route, onHome });
 }
 
 async function restoreSession(expiredMessage = '') {
@@ -150,6 +224,7 @@ async function restoreSession(expiredMessage = '') {
   auth.hidden = false;
   showAuthForm();
   authMessage.textContent = expiredMessage;
+  if (expiredMessage) authMessage.dataset.error = 'true';
 }
 
 async function submit(event) {
@@ -163,6 +238,7 @@ async function submit(event) {
   const attempt = new AbortController();
   authAttempt = attempt;
   form.querySelector('button').disabled = true;
+  delete authMessage.dataset.error;
   authMessage.textContent = registration ? '正在注册…' : '正在登录…';
   try {
     const result = await request(registration ? '/api/auth/register' : '/api/auth/login', {
@@ -180,7 +256,10 @@ async function submit(event) {
       enterWorkspace(result);
     }
   } catch (error) {
-    if (!attempt.signal.aborted) authMessage.textContent = error.message;
+    if (!attempt.signal.aborted) {
+      authMessage.textContent = error.message;
+      authMessage.dataset.error = 'true';
+    }
   } finally {
     if (attempt === authAttempt) form.querySelector('button').disabled = false;
   }
@@ -201,8 +280,16 @@ logout.addEventListener('click', async () => {
 
 loginForm.addEventListener('submit', submit);
 registerForm.addEventListener('submit', submit);
+deskNav.addEventListener('click', event => {
+  const item = event.target.closest('[data-desk]');
+  if (item && !item.hasAttribute('aria-current')) location.hash = item.dataset.desk;
+});
 window.addEventListener('hashchange', () => {
-  if (['', '#login', '#register'].includes(location.hash)) showAuthForm();
+  if (location.hash === '#account-main') return;
+  if (user) {
+    displayDesk();
+    if (content.getBoundingClientRect().top < 0) content.scrollIntoView({block:'start'});
+  } else showAuthForm();
 });
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();

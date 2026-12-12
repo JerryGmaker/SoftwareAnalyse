@@ -57,6 +57,13 @@ class OpenAlexClientTest {
         assertThrows(ApiException.class,()->OpenAlexClient.validateScope(new CrawlStore.Create("openalex","","graph","","2025-01-01","2025-01-02",2,2,null,"BOUNDED",4,null,null,null)));
         assertThrows(ApiException.class,()->OpenAlexClient.validateScope(new CrawlStore.Create("openalex","","graph","10.5555/fixture",null,null,2,2,null,"BOUNDED",4,null,null,null)));
     }
+    @Test void storesOnlyUsableSourceKeywordsInOrder() {
+        var paper=item("222","10.5555/kw","A paper");
+        paper.put("keywords",List.of(Map.of("display_name","Graph"),Map.of("display_name",""),
+            Map.of("display_name","Graph"),Map.of("display_name","软件测试")));
+        assertTrue(client.requestUri(task(1,2,4)).getQuery().contains("keywords"));
+        assertEquals(List.of("Graph","软件测试"),client.map(json.valueToTree(paper)).details().get("keywords"));
+    }
     @Test void pageSizeAndOffsetStayFixedAndParametersCannotChangeHost() {
         var first=task(1,2,4);first.put("fromPublicationYear",2020);first.put("toPublicationYear",2025);
         var second=new LinkedHashMap<>(first);second.put("nextCursor","2");second.put("received",2L);

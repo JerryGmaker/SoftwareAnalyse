@@ -69,6 +69,24 @@ class PaperAccessTest {
         var uri=URI.create("http://127.0.0.1:"+port+"/api/works?dataset=demo&type=PAPER&booleanQuery="+CrossrefClient.encode(expression)+suffix);
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).build(),HttpResponse.BodyHandlers.ofString());
     }
+    @Test void arxivLookupMatchesPreprintDoiAndVersionedLinksButNeverAnIncidentalNumber() {
+        String arxiv="2412."+String.format(Locale.ROOT,"%05d",Math.floorMod(Db.id().hashCode(),100000));
+        var linked=Map.of("oaSource","Fixture","oaEvidenceUrl","https://example.org/evidence",
+            "oaPdfUrl","https://arxiv.org/pdf/"+arxiv+"v2.pdf");
+        String paper=searchFixture("Published version",linked);
+        String preprint=publish(paper("10.48550/arxiv."+arxiv,Map.of(),"UNKNOWN",true));
+        publish(paper(doi(),Map.of("paperAccess",references(List.of(Map.of("citation","See arXiv:"+arxiv)))),"UNKNOWN",true));
+        searchFixture("Unrelated "+arxiv,Map.of());
+        for(String value:List.of(arxiv,"arXiv: "+arxiv+"v4","https://arxiv.org/abs/"+arxiv,"https://doi.org/10.48550/arXiv."+arxiv)) {
+            var query=catalog.query(value,"PAPER","","","",null,null,"demo","relevance",0,10,null);
+            var response=json.valueToTree(catalog.searchPreferredExact(query));
+            assertEquals(arxiv,response.path("arxivId").asText());
+            assertEquals(Set.of(paper,preprint),new HashSet<>(response.path("items").valueStream().map(node->node.path("id").asText()).toList()));
+            assertEquals(2,json.valueToTree(catalog.stats(query)).at("/metrics/total").asInt());
+        }
+        assertTrue(FederatedPaperSearch.allowsArxiv(URI.create("https://export.arxiv.org/api/query?id_list="+arxiv+"&start=0&max_results=12&sortBy=relevance")));
+        assertFalse(FederatedPaperSearch.allowsArxiv(URI.create("https://export.arxiv.org/api/query?id_list=other&start=0&max_results=12&sortBy=relevance")));
+    }
     @Test void naturalLanguageSearchCombinesVerifiedVersionsAndRetainsResultsWhenOneSourceIsBusy() throws Exception {
         String question="如何使用变异测试评估单元测试？";
         var suggestions=SearchExpansion.suggest(question);

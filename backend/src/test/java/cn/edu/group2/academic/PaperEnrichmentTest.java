@@ -42,6 +42,22 @@ class PaperEnrichmentTest {
         assertFalse(catalog.detail(id,initial).containsKey("sourceInstitutions"));
         assertEquals(1,db.count("SELECT COUNT(*) FROM work_revision WHERE id=?",id));
 
+        var options=json.valueToTree(catalog.catalogOptions(enriched,"real"));
+        assertTrue(options.path("sourceInstitutions").valueStream().anyMatch(row->row.path("name").asText().equals("Fixture University")));
+        assertTrue(options.path("fields").valueStream().anyMatch(row->row.path("name").asText().equals("Computer Science")));
+        assertTrue(json.valueToTree(catalog.catalogOptions(enriched,"demo")).path("sourceInstitutions").isEmpty());
+        var filter=new org.springframework.util.LinkedMultiValueMap<String,String>();
+        filter.set("q",oldDoi);
+        filter.set("sourceInstitution","fixture UNIV");
+        filter.set("revision",String.valueOf(initial));
+        assertEquals(0L,catalog.search(catalog.requestQuery(filter)).get("total"));
+        filter.set("revision",String.valueOf(enriched));
+        assertEquals(1L,catalog.search(catalog.requestQuery(filter)).get("total"));
+        filter.set("sourceInstitution","ror:03yrm5c26");
+        assertEquals(1L,catalog.search(catalog.requestQuery(filter)).get("total"));
+        filter.set("sourceInstitution","%");
+        assertEquals(0L,catalog.search(catalog.requestQuery(filter)).get("total"));
+
         var statistics=json.valueToTree(catalog.stats(catalog.query(oldDoi,"","","","Computer Science",null,null,"real","relevance",0,10,enriched)));
         assertEquals(1,statistics.at("/metrics/papers").asInt());
         assertEquals(1,statistics.at("/coverage/papersEnriched").asInt());

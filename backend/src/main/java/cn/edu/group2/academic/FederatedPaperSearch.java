@@ -53,6 +53,9 @@ final class FederatedPaperSearch {
             CompletableFuture.completedFuture(new SourceResult("SKIPPED",List.of()));
         var a=open.join();var b=arxiv.join();
         var matches=merge(a.hits(),b.hits());
+        String requested=requestedArxivId(query);
+        if(!requested.isEmpty()) matches=matches.stream().filter(result->result.versions().stream()
+            .anyMatch(hit->requested.equalsIgnoreCase(hit.arxivId()))).toList();
         if(Boolean.TRUE.equals(input.openFulltext())) matches=matches.stream().filter(result->result.versions().stream().anyMatch(hit->!hit.fulltextUrl().isEmpty())).toList();
         return Map.of("items",matches,"sources",Map.of("OpenAlex",a.state(),"arXiv",b.state()),"mode",mode);
     }
@@ -124,7 +127,9 @@ final class FederatedPaperSearch {
         try {
             String search=String.join(" OR ",SearchExpansion.externalTerms(query,terms).stream()
                 .map(value->"all:\""+value.replace("\""," ").replace("\\"," ")+"\"").toList());
-            URI uri=URI.create(ARXIV+"?search_query="+CrossrefClient.encode(search)+"&start=0&max_results=12&sortBy=relevance");
+            String identifier=requestedArxivId(query);
+            String selector=identifier.isEmpty()?"search_query="+CrossrefClient.encode(search):"id_list="+CrossrefClient.encode(identifier);
+            URI uri=URI.create(ARXIV+"?"+selector+"&start=0&max_results=12&sortBy=relevance");
             var response=arxivTransport.get(uri,Map.of("Accept","application/atom+xml","User-Agent","AcademicPlatform/0.8 (paper lookup)"));
             if(response.status()==429||response.status()==503) return limited("arXiv",lease,response.header("Retry-After"));
             if(response.status()!=200) return new SourceResult("FAILED",List.of());
@@ -174,8 +179,17 @@ final class FederatedPaperSearch {
                 if(fields.length!=2||parameters.put(fields[0],URLDecoder.decode(fields[1],StandardCharsets.UTF_8))!=null) return false;
             }
         } catch(IllegalArgumentException ex) {return false;}
-        return parameters.size()==4&&parameters.getOrDefault("search_query","").startsWith("all:\"")&&"0".equals(parameters.get("start"))&&
+        boolean selector=parameters.getOrDefault("search_query","").startsWith("all:\"")||
+            ARXIV_ID.matcher(parameters.getOrDefault("id_list","")).matches();
+        return parameters.size()==4&&selector&&"0".equals(parameters.get("start"))&&
             "12".equals(parameters.get("max_results"))&&"relevance".equals(parameters.get("sortBy"));
+    }
+
+    /** Normalize a complete arXiv identifier, never a number embedded in a title. */
+    static String requestedArxivId(String query) {
+        String id=query.strip().replaceFirst("(?i)^(?:arxiv\\s*:\\s*|(?:(?:https?://(?:dx\\.)?doi\\.org/|doi:\\s*)?10\\.48550/arxiv\\.))","");
+        if(id.startsWith("https://")||id.startsWith("http://")) return arxivId(id);
+        return ARXIV_ID.matcher(id).matches()?id.replaceFirst("v[1-9][0-9]{0,3}$",""):"";
     }
 
     static String arxivId(String value) {

@@ -162,8 +162,12 @@ async function supplementForm(host, claim, request) {
   for (const option of controls.institutionIds.options) option.selected = (work.institutionIds ?? []).includes(option.value);
   const section = element('div');
   host.append(section);
-  let typeFields;
+  const drafts = new Map();
+  let typeFields, lastType;
   function updateType() {
+    // Keep raw input, including line breaks. Only the active controls are serialized on save.
+    if (lastType) drafts.set(lastType, Object.fromEntries(
+      Object.entries(typeFields).map(([key, input]) => [key, input.value])));
     const kind = controls.type.value;
     const original = kind === work.type ? work : {};
     section.replaceChildren();
@@ -171,7 +175,8 @@ async function supplementForm(host, claim, request) {
       ['identifierType','编号类型', identifiers[kind]],
       ['date',kind === 'PATENT' ? '授权时间（可填年、年月或日期）' : '资助或奖励年度（四位数）','text',10,kind !== 'PATENT'],
       ...extras[kind]
-    ], { ...original.details, identifierType: original.identifierType, date: original.date });
+    ], drafts.get(kind) ?? { ...original.details, identifierType: original.identifierType, date: original.date });
+    lastType = kind;
     controls.people.required = kind !== 'AWARD';
     controls.institutionIds.required = kind === 'PROJECT';
   }

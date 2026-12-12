@@ -157,10 +157,26 @@ public class CrawlStore {
     public Object checkpoints() {return db.rows("SELECT * FROM crawl_checkpoint ORDER BY source_id,scope_key");}
     public Object list(int page,int size) {
         if(page<0||size<1||size>100) throw ApiException.bad("页码或每页数量不合法");
-        var tasks=db.rows("SELECT * FROM crawl_task ORDER BY created_at DESC,id LIMIT ? OFFSET ?",size,(long)page*size);
+        var tasks=db.rows(TASK_VIEW+" ORDER BY t.created_at DESC,t.id LIMIT ? OFFSET ?",size,(long)page*size);
         tasks.forEach(CrawlStore::describeField);return Map.of("items",tasks,"total",db.count("SELECT COUNT(*) FROM crawl_task"),"page",page,"size",size);
     }
+    private static final String TASK_VIEW = """
+        SELECT t.*,EXISTS(SELECT 1 FROM index_task_link l WHERE l.task_id=t.id) AS application_task
+        FROM crawl_task t
+        """;
+
+    static String retryBlock(Map<String,Object> task) {
+        if (!"FAILED".equals(task.get("state")) || flag(task,"stopRequested")) return "只能重试未放弃的失败任务";
+        if ("BACKFILL".equals(task.get("mode")) && Set.of("CURSOR_EXPIRED","BACKFILL_COUNT_MISMATCH").contains(str(task,"errorCode")))
+            return "来源断点失效或窗口总量已变化，请创建关联的新任务从窗口起点重新核对";
+        if (num(task,"retryCount") >= 3 || Set.of("PAGE_LIMIT","LIMIT_REACHED","ACCESS_RESTRICTED","ACCESS_CHALLENGE",
+                "ROBOTS_DENIED","NON_JSON","NON_HTML","INVALID_RESPONSE","DOCUMENT_CHANGED","RESPONSE_TOO_LARGE","TLS_VALIDATION_FAILED").contains(str(task,"errorCode")))
+            return "预算耗尽或需要修正访问/范围条件，请创建关联的新任务";
+        return "";
+    }
+
     private static void describeField(Map<String,Object> task) {
+        if ("FAILED".equals(task.get("state"))) task.put("retryBlock",retryBlock(task));
         var partition=OpenAlexClient.FieldPartition.forTask(task);
         if(partition!=null) {
             task.put("openAlexFieldId",17);
@@ -168,7 +184,7 @@ public class CrawlStore {
         }
     }
     public Map<String,Object> taskSummary(String id) {
-        var task=db.one("SELECT * FROM crawl_task WHERE id=?",id);describeField(task);return task;
+        var task=db.one(TASK_VIEW+" WHERE t.id=?",id);describeField(task);return task;
     }
     public Map<String,Object> detail(String id) {
         var task=taskSummary(id);
@@ -241,10 +257,8 @@ public class CrawlStore {
                 else {transition(task,"STOPPED","ADMIN_CANCELLED","管理员取消，保留已提交页面");db.update("UPDATE crawl_task SET error_code='ADMIN_CANCELLED',completed_at=? WHERE id=?",Db.now(),id);}
             }
             case "RETRY" -> {
-                if(!state.equals("FAILED")||flag(task,"stopRequested")) throw ApiException.conflict("只能重试未放弃的失败任务");
-                if("BACKFILL".equals(task.get("mode"))&&Set.of("CURSOR_EXPIRED","BACKFILL_COUNT_MISMATCH").contains(str(task,"errorCode")))
-                    throw ApiException.conflict("来源断点失效或窗口总量已变化，请创建关联的新任务从窗口起点重新核对");
-                if(num(task,"retryCount")>=3||Set.of("PAGE_LIMIT","LIMIT_REACHED","ACCESS_RESTRICTED","ACCESS_CHALLENGE","ROBOTS_DENIED","NON_JSON","NON_HTML","INVALID_RESPONSE","DOCUMENT_CHANGED","RESPONSE_TOO_LARGE","TLS_VALIDATION_FAILED").contains(str(task,"errorCode"))) throw ApiException.conflict("预算耗尽或需要修正访问/范围条件，请创建关联的新任务");
+                String blocked=retryBlock(task);
+                if(!blocked.isEmpty()) throw ApiException.conflict(blocked);
                 transition(task,"RETRYING","MANUAL_RETRY","管理员请求从已提交断点重试");
                 db.update("UPDATE crawl_task SET retry_count=retry_count+1,runnable=TRUE,next_run_at=? WHERE id=?",Db.now(),id);
             }
