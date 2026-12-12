@@ -9,14 +9,20 @@
   <link rel="stylesheet" href="migration.css">
   <link rel="stylesheet" href="catalog.css">
   <link rel="stylesheet" href="insights.css">
+  <link rel="stylesheet" href="search-lab.css">
+  <link rel="stylesheet" href="research.css">
   <link rel="icon" href="assets/emblem.svg" type="image/svg+xml">
   <script defer src="paper-tools.js"></script>
   <script defer src="library.js"></script>
+  <script defer src="selection.js"></script>
   <script defer src="trends.js"></script>
   <script defer src="discovery.js"></script>
   <script defer src="constellation.js"></script>
   <script defer src="insights.js"></script>
   <script defer src="portal.js"></script>
+  <script defer src="search-lab.js"></script>
+  <link rel="stylesheet" href="preferences.css">
+  <script defer src="preferences.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#catalog-main">跳到主要内容</a>
@@ -56,6 +62,13 @@
           <kbd class="shortcut" aria-hidden="true">/</kbd>
           <button class="primary-button" type="submit" form="search-form"><span class="icon i-search" aria-hidden="true"></span>检索</button>
         </div>
+        <nav class="research-shortcuts" aria-label="研究工具" data-section="catalog">
+          <button type="button" id="search-intent"><span aria-hidden="true">✦</span> 智能解析</button>
+          <button type="button" id="search-pdf"><span class="icon i-book"></span>PDF 找论文</button>
+          <a id="save-search" href="account.html#subscriptions"><span class="icon i-pin"></span>保存检索</a>
+          <a href="lists.html" data-hub><span class="icon i-books"></span>专题书单</a>
+          <a href="community.html" data-hub><span class="icon i-person"></span>课题组</a>
+        </nav>
         <nav class="topic-search" data-section="catalog" aria-labelledby="topic-search-heading">
           <h2 id="topic-search-heading">研究主题</h2>
           <div class="topic-links" id="topics">

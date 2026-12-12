@@ -32,7 +32,13 @@ class RegisteredSourceHttpTransport implements RegisteredSourceTransport {
         if(CrawlSourceCatalog.allows(uri)&&"www.nsfc.gov.cn".equals(uri.getHost())) {NsfcTls.checkRootValidity();return nsfcClient;}
         return client;
     }
+    @org.springframework.beans.factory.annotation.Autowired
+    private PlatformMeasurements metrics;
     public Response get(URI uri,Map<String,String> headers) {
+        return metrics==null?fetch(uri,headers):
+            metrics.measure(PlatformMeasurements.Kind.REGISTERED,()->fetch(uri,headers),Response::status);
+    }
+    private Response fetch(URI uri,Map<String,String> headers) {
         if(!CrawlSourceCatalog.allows(uri)&&!PaperDocuments.allows(uri)&&!FederatedPaperSearch.allowsArxiv(uri)) throw new CrawlFailure("UNREGISTERED_ENDPOINT","地址不在登记的采集路径内",false);
         var builder=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET();headers.forEach(builder::header);
         var pending=clientFor(uri).sendAsync(builder.build(),info->new LimitedBody());

@@ -5,6 +5,9 @@ import { mountAdmin } from './management.js';
 import { mountFeedback } from './feedback.js';
 import { mountProfile, mountOutcomes, deskIcon, deskEmpty, loadOverview } from './personal.js';
 import { node, disclosure, button as actionButton } from './ui.js';
+import { mountLab, mountCompare } from './workspace-lab.js';
+import { mountSubscriptions, mountInbox } from './workspace-tools.js';
+import { mountResume, mountPrivacy } from './workspace-profile.js';
 
 const kinds = { IDENTITY:'科研人员身份认证', PORTAL:'认领学者门户', OUTCOME:'认领本人贡献', REVOKE:'撤销本人贡献', ...specialTypes };
 const states = { DRAFT:'草稿', PENDING_REVIEW:'待审核', UNDER_REVIEW:'审核中', NEED_MORE_INFO:'待补充', APPROVED:'已通过', REJECTED:'已驳回', WITHDRAWN:'已撤回', NO_DATA:'暂无数据' };
@@ -96,15 +99,16 @@ function availableKinds(user) {
 export function workspaceTools(user) {
   const admin = user.role === 'ADMIN';
   return {
+    lab:'私人研读库', compare:'论文比较', subscriptions:'检索订阅', inbox:'消息中心',
     ...(admin ? {crawl:'来源采集', admin:'管理与治理'} : {outcomes:'我的成果与说明', statistics:'本人统计'}),
     feedback:admin ? '公众反馈审核' : '我的反馈',
-    profile:'个人资料',
+    profile:'个人资料', resume:'学术名片', privacy:'账号与隐私',
     quota:'我的 OpenAlex 额度'
   };
 }
 
 // Each view owns its request signal. Leaving it or logging out retires late responses.
-export function mountWorkspace(container, {user, request, refreshUser, route, subview, onHome}) {
+export function mountWorkspace(container, {user, request, refreshUser, route, subview, onHome, clearSession}) {
   let current, page = 0, stateFilter = 'PENDING_REVIEW', kindFilter = '', closed = false;
   function begin() {
     current?.abort();
@@ -140,7 +144,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     const host = node('div',null,'migration-tools');
     view.body.append(host);
     try {
-      await mount(host,{api:view.api,status:view.message,signal:view.signal,user,refreshUser});
+      await mount(host,{api:view.api,status:view.message,signal:view.signal,user,refreshUser,clearSession,subview});
     } catch (err) { error(view,err); }
   }
   async function personalStatistics(dataset = 'real') {
@@ -334,6 +338,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
       const nav = node('div',null,'action-bar');
       nav.append(backButton(),button('刷新详情',() => detail(id)));
       heading(v, c.targetLabel || kinds[c.kind], nav);
+      if (c.targetLabel) v.body.querySelector('.desk-heading h2').translate = false;
       v.body.append(statusTag(c.state), material({
         '申请类型':kinds[c.kind], '申请编号':c.id, '申请对象编号':c.targetId !== c.id ? c.targetId : null,
         '贡献角色':roleNames[c.contributionRole], '最近更新':date(c.updatedAt), '处理说明':c.reason
@@ -398,6 +403,10 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
           evidence.oninput = () => evidence.setCustomValidity('');
           controls.append(field(c.state === 'DRAFT' ? '提交说明' : '补充材料说明',evidence),send);
         }
+        if (['REJECTED','WITHDRAWN','NO_DATA'].includes(c.state) && availableKinds(user).includes(c.kind)) {
+          const target = ['PORTAL','OUTCOME','CORRECTION'].includes(c.kind) ? c.targetId : null;
+          controls.append(button('重新申请', () => compose(c.kind,target), true));
+        }
         if (!['APPROVED','REJECTED','WITHDRAWN','NO_DATA'].includes(c.state)) {
           controls.append(button('撤回申请',() => { if (window.confirm('确认撤回本次申请？撤回后需新建申请才能再次申报。')) action('WITHDRAW'); }));
         }
@@ -445,9 +454,11 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
   }
   const intent = new URL(location.href).searchParams;
   const tools = workspaceTools(user);
-  if (Object.hasOwn(tools, route)) {
+  if (route === 'claim' && subview) detail(subview);
+  else if (Object.hasOwn(tools, route)) {
     const mount = {
       profile:mountProfile, outcomes:mountOutcomes, feedback:mountFeedback,
+      lab:mountLab,compare:mountCompare,subscriptions:mountSubscriptions,inbox:mountInbox,resume:mountResume,privacy:mountPrivacy,
       admin:(host,view) => mountAdmin(host,view,detail,subview),
       quota:(host,view) => mountMyQuota(host,view.api,view.signal)
     };

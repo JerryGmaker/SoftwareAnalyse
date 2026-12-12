@@ -13,8 +13,10 @@ function prepareGraph(graph, adjacent) {
   for (const person of graph.nodes) {
     if (names.has(person.name)) duplicates.add(person.name);
     names.add(person.name);
-    const key = person.canonicalInstitutionId || person.institutionId || '';
-    if (!groups.has(key)) groups.set(key,{key,name:person.institutionName || key || '未登记机构',members:[]});
+    const units=person.signatureInstitutions;
+    const key = units ? Object.keys(units).sort().join('\n') : person.canonicalInstitutionId || person.institutionId || '';
+    const institution = units ? Object.values(units).join(' · ') : person.institutionName;
+    if (!groups.has(key)) groups.set(key,{key,name:institution || key || '署名机构未知',members:[]});
     groups.get(key).members.push(person);
   }
   const legend = [...groups.values()].sort((a,b) => b.members.length-a.members.length);
@@ -567,9 +569,11 @@ export function mountNetwork(host, {state, api, status, signal, detailUrl, showC
   const search = form(fields,'加载共著网络',values => load(values),status);
   search.classList.add('directory-surface','network-search');
   const advanced = disclosure('更多筛选',controls(
+    field('最少共同论文数','minWeight',{value:state.minWeight || 1,type:'number'}),
     field('历史署名机构编号（每行一项）','institution',{value:inherited.institution?.join('\n'),type:'textarea'}),
     field('研究领域（每行一项）','field',{value:inherited.field?.join('\n'),type:'textarea'})));
-  advanced.open = Boolean(state.institution || state.field);
+  advanced.querySelector('[name=minWeight]').min = 1;
+  advanced.open = Boolean(state.institution || state.field || Number(state.minWeight)>1);
   const message = node('p',null,'directory-loading');
   message.setAttribute('role','status');
   const extra = Object.keys(inherited).filter(key => !['q','from','to','field','institution'].includes(key));
@@ -586,7 +590,7 @@ export function mountNetwork(host, {state, api, status, signal, detailUrl, showC
   }
   signal.addEventListener('abort', () => chart?.close(), {once:true});
   host.append(search,message,output);
-  if (graphKeys.some(key => state[key]) || state.dataset === 'demo') load(new FormData(search));
+  if (graphKeys.some(key => state[key]) || state.dataset === 'demo' || state.minWeight) load(new FormData(search));
   else {
     const welcome = node('div',null,'directory-empty');
     welcome.append(icon('network'),node('h3','探索论文背后的合作关系'),
@@ -617,7 +621,7 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
   ]));
   overview.append(metricsBar);
   output.append(overview);
-  const notes = disclosure('统计口径',node('p',graph.notes,'directory-note'));
+  const notes = disclosure('统计口径',node('p',graph.notes+' 图例按论文署名时的机构组合分组，至少共同发表 '+(metrics.minWeight||1)+' 篇论文才计入合作关系。','directory-note'));
   if (!graph.nodes.length) {
     const empty = node('div',null,'directory-empty');
     empty.append(icon('network'),node('h3','当前范围没有可识别的学者节点'),node('p',metrics.totalPapers ?
@@ -684,7 +688,8 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
     portal.append(icon('arrow'));
     const heading=controls(node('span','选中学者'),portal);
     heading.classList.add('network-inspector-heading');
-    chosen.replaceChildren(heading,identity,node('p',person.institutionName||'暂未登记机构'),
+    chosen.replaceChildren(heading,identity,node('p','署名机构 · '+(Object.values(person.signatureInstitutions||{}).join('、')||'未知')),
+      node('p','现任机构 · '+(person.institutionName||'未登记')),
       controls(button('设为起点',()=>assign(start,'起点')),button('设为终点',()=>assign(end,'终点'))),marker);
     if (edges?.length) {
       chosen.append(node('h4','直接合作者 · '+edges.length+' 位'),

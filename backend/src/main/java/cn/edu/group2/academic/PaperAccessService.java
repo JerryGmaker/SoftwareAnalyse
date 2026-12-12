@@ -13,7 +13,7 @@ public class PaperAccessService {
     private final Db db;private final ObjectMapper json;private final WorkIdentity identities;
     private final CatalogReleaseService releases;
     PaperAccessService(Db db,ObjectMapper json,WorkIdentity identities,CatalogReleaseService releases) {this.db=db;this.json=json;this.identities=identities;this.releases=releases;}
-    private Map<String,Map<String,Object>> local(Set<String> dois,boolean simulated,long revision) {
+    Map<String,Map<String,Object>> local(Set<String> dois,boolean simulated,long revision) {
         if(dois.isEmpty()) return Map.of();
         String marks=String.join(",",Collections.nCopies(dois.size(),"?"));
         var args=new ArrayList<Object>(dois);args.addAll(dois);args.add(revision);

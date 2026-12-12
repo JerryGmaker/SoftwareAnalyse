@@ -1,5 +1,6 @@
 import { mountWorkspace, workspaceTools } from './claims.js';
 import { mountLibrary, deskIcon } from './personal.js';
+import { publicCard, mountRecovery } from './workspace-profile.js';
 
 const auth = document.querySelector('#auth-panel');
 const workspace = document.querySelector('#workspace-panel');
@@ -15,6 +16,9 @@ const sections = new Map([['library','favorites'], ['reading','reading'], ['sear
 const deskNav = document.querySelector('.desk-nav');
 const deskTools = document.querySelector('#desk-tools');
 const roleNames = { USER: '普通用户', RESEARCHER: '科研人员', ADMIN: '管理员' };
+const intent = new URLSearchParams(location.search);
+let oauth = intent.has('state') && (intent.has('code') || intent.has('error')) ? intent : null;
+if (oauth) history.replaceState(null,'',location.pathname + '#resume');
 const sessionKey = 'academic-workspace-session';
 const cookieRoutes = new Set(['/api/auth/login', '/api/auth/restore', '/api/auth/logout']);
 const tabStorage = (() => {
@@ -72,6 +76,7 @@ function showAuthForm() {
   registerForm.hidden = !registration;
   loginTab.parentElement.hidden = !registration;
   registerTab.parentElement.hidden = registration;
+  document.querySelector('.recovery').hidden = registration;
   for (const form of [loginForm, registerForm]) {
     form.elements.password.value = '';
     form.elements.password.type = 'password';
@@ -84,6 +89,8 @@ function showAuthForm() {
 
 function clearSession(message) {
   tabStorage?.removeItem(sessionKey);
+  tabStorage?.removeItem('academic-selection-v1');
+  tabStorage?.removeItem('academic-session-owner');
   tabStorage?.removeItem('academic-catalog-resume');
   tabStorage?.removeItem('academic-last-catalog');
   syncCatalogLinks();
@@ -141,6 +148,7 @@ async function request(path, { method = 'GET', body, signal, recovering = false 
 }
 
 function renderIdentity() {
+  document.querySelector('#monitor-link').hidden = user.role !== 'ADMIN';
   const name = user.displayName || user.username;
   const role = document.createElement('span');
   role.className = 'workspace-role';
@@ -170,9 +178,21 @@ async function refreshUser() {
 function enterWorkspace(result) {
   if (!result?.token || !result.user?.id) throw new Error('登录响应缺少账号信息，请重试。');
   token = result.token;
+  if (tabStorage?.getItem('academic-session-owner') !== result.user.id) {
+    tabStorage?.removeItem('academic-selection-v1');
+    try { tabStorage?.setItem('academic-session-owner',result.user.id); } catch { /* This tab still has its in-memory session. */ }
+  }
   try { tabStorage?.setItem(sessionKey, token); } catch { /* Keep the current page session if storage is full. */ }
   user = result.user;
   const intent = new URL(location.href).searchParams;
+  const hub = intent.get('returnHub') || '';
+  if (tabStorage?.getItem(sessionKey) && /^(lists|community|study)\.html(?:\?[^#\\\s]*)?$/.test(hub)) {
+    const target = new URL(hub,location.href);
+    if (target.origin === location.origin && ![...target.searchParams.keys()].some(key => /token|authorization|password/i.test(key))) {
+      location.replace(target.href);
+      return;
+    }
+  }
   if (tabStorage?.getItem(sessionKey) && /^[a-zA-Z0-9_-]{1,36}$/.test(intent.get('returnWork') || '')) {
     const dataset = intent.get('dataset') === 'demo' ? 'demo' : 'real';
     location.replace('./?' + new URLSearchParams({work:intent.get('returnWork'), dataset}));
@@ -182,6 +202,15 @@ function enterWorkspace(result) {
   workspace.hidden = false;
   renderIdentity();
   displayDesk();
+  if (oauth) {
+    const returned = new URLSearchParams(oauth);
+    oauth = false;
+    const state=returned.get('state'),code=returned.get('code');
+    if (code) request('/api/me/orcid/finish',{method:'POST',body:{state,code}})
+      .then(() => { workspaceMessage.textContent='ORCID 已完成授权。';displayDesk(); })
+      .catch(error => { if (user) workspaceMessage.textContent=error.message; });
+    else workspaceMessage.textContent='已取消 ORCID 授权，可重新发起。';
+  }
   document.querySelector('#workspace-title').focus();
 }
 
@@ -191,14 +220,14 @@ function displayDesk() {
   const [tab,subview] = location.hash.slice(1).split('/');
   const section = sections.get(tab);
   syncHeader(tab);
-  const route = section || Object.hasOwn(workspaceTools(user),tab) ? tab : 'workspace';
+  const route = section || Object.hasOwn(workspaceTools(user),tab) || tab === 'claim' ? tab : 'workspace';
   for (const item of deskNav.querySelectorAll('[data-desk]')) {
     if (item.dataset.desk === route) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
   const onHome = () => { location.hash = 'workspace'; };
   destroyWorkspace = section ? mountLibrary(content, {request, section})
-    : mountWorkspace(content, { user, request, refreshUser, route, subview, onHome });
+    : mountWorkspace(content, { user, request, refreshUser, route, subview, onHome, clearSession });
 }
 
 async function restoreSession(expiredMessage = '') {
@@ -295,6 +324,7 @@ deskNav.addEventListener('click', event => {
   else if (!item.hasAttribute('aria-current') || item.dataset.desk === 'workspace') location.hash = item.dataset.desk;
 });
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#card' || !document.querySelector('#research-card').hidden) { location.reload();return; }
   if (location.hash === '#account-main') return;
   if (user) {
     displayDesk();
@@ -304,4 +334,9 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();
 });
-restoreSession();
+mountRecovery(document.querySelector('.recovery'),request);
+if (location.hash === '#card') {
+  const card = document.querySelector('#research-card');
+  card.hidden = false;
+  publicCard(card,request,intent.get('scholar'));
+} else restoreSession();

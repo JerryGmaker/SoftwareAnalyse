@@ -180,6 +180,7 @@ async function run() {
     await button('跳转').click();
     await page.locator('.page-count').filter({hasText:'第 3 '}).waitFor();
     assert.equal(searches.at(-1).get('page'),'2');
+    await page.getByRole('button',{name:'清空选集'}).click();
     await page.locator('#advanced-search > summary').click();
     await page.locator('input[name=fromYear]').fill('2022');
     await page.locator('select[name=sort]').selectOption('year');

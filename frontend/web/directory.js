@@ -159,6 +159,7 @@ function directoryCard(row, scope, people) {
     org.prepend(icon('institutions'));
     meta.append(org);
     if (row.researchFields?.length) meta.append(node('p',row.researchFields.join('、'),'entry-fields'));
+    if (row.exampleWork) meta.append(node('p','署名成果 · '+row.exampleWork,'entry-fields'));
   } else if (row.englishName || row.rorId) meta.append(node('p',row.englishName || 'ROR ' + row.rorId,'entry-affiliation'));
   card.append(meta);
   const primary = link(people ? '查看学者门户' : '查看机构资料',href({...scope,view:people ? 'scholar' : 'institution',id:row.id}));
@@ -251,9 +252,11 @@ async function scholar(state, api, signal) {
   showContext(dataset,fixed.revision);
   const actions = controls(
     link('查看合作',href({...scope,view:'network',scholar:person.id})),
+    link('关注新成果','account.html?'+params({dataset,query:params({dataset,scholar:person.id})})+'#subscriptions'),
     link('申请认领此门户','account.html?' + params({kind:'PORTAL',work:person.id,dataset})),
     link('反馈学者资料',href({view:'feedback',kind:'PORTAL',id:person.id,dataset}))
   );
+  if (result.cardPublished) actions.append(link('学术名片','account.html?'+params({scholar:person.id,dataset})+'#card'));
   if (person.canonicalInstitutionId && person.institutionState !== 'UNAVAILABLE') {
     actions.append(link('查看机构资料',href({...scope,view:'institution',id:person.canonicalInstitutionId})));
   }
@@ -301,6 +304,9 @@ async function org(state, api, signal) {
   showContext(null,scope.revision);
   const actions = controls(link('查找当前学者',href({view:'scholars',...scope})),
     link('查找历史署名成果','./?' + params(scope)));
+  actions.append(link('机构主页与报表','relations.html?' + params({
+    view:'report',dataset:'real',revision:scope.revision,unit:result.canonicalId || result.id
+  })));
   if (result.website) actions.append(outbound('访问机构官网',result.website));
   const intro = profile(result,[['机构编号',result.id],['原机构编号',result.merged ? result.requestedId : null],['状态',orgLabels[result.state] || result.state],
     ['英文名称',result.englishName],['国家或地区',result.country],['官网',result.website],['ROR',result.rorId]],actions);

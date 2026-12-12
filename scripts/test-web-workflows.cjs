@@ -106,7 +106,7 @@ async function testWorkflows(browser, origin) {
     assert.equal(topicResults.status(), 200);
     assert.ok((await topicResults.json()).items.length > 0);
     await applicant.locator('#result-summary').filter({ hasText: /软件架构.*篇论文/ }).waitFor();
-    assert.equal(await applicant.getByRole('searchbox', { name: '检索关键词' }).inputValue(), '');
+    assert.equal(await applicant.getByRole('combobox', { name: '检索关键词' }).inputValue(), '');
     await applicant.locator('.result-link').first().click();
     await applicant.getByRole('link', { name: '返回检索结果' }).click();
     assert.equal(await subject.getAttribute('aria-current'), 'true');
@@ -119,7 +119,7 @@ async function testWorkflows(browser, origin) {
       button(applicant, '检索').click()
     ]);
     assert.equal(booleanResults.status(), 200);
-    await applicant.getByRole('searchbox', {name:'检索关键词'}).fill('软件架构');
+    await applicant.getByRole('combobox', {name:'检索关键词'}).fill('软件架构');
     await button(applicant, '检索').click();
     const glossaryLink = applicant.getByRole('link', {name:'扩展检索', exact:true});
     const [glossaryResults] = await Promise.all([
@@ -144,7 +144,7 @@ async function testWorkflows(browser, origin) {
       assert.deepEqual(route.request().postDataJSON(), {q:sourceQuery});
       return route.fulfill({json:{queries:[translatedQuery]}});
     });
-    await applicant.getByRole('searchbox', {name:'检索关键词'}).fill(sourceQuery);
+    await applicant.getByRole('combobox', {name:'检索关键词'}).fill(sourceQuery);
     await button(applicant,'检索').click();
     const [expandedResults] = await Promise.all([
       applicant.waitForResponse(response => {
@@ -399,7 +399,7 @@ module.exports = testWorkflows;
 if (require.main === module) {
   const { chromium } = require('playwright');
   (async () => {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
     try { console.log(await testWorkflows(browser, process.argv[2])); }
     finally { await browser.close(); }
   })().catch(error => { console.error(error); process.exitCode = 1; });

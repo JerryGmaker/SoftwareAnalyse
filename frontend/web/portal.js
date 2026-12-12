@@ -71,6 +71,12 @@
   const externalStatus = document.querySelector('#external-search-status');
   const outsideResults = document.querySelector('#external-search-results');
   let expandTimer, externalRequest;
+  function retryExternal() {
+    const retry = el('button','page-link','重试外部检索');
+    retry.type = 'button';
+    retry.addEventListener('click',()=>externalForm.requestSubmit());
+    externalStatus.append(' ',retry);
+  }
   externalForm.elements.problem.addEventListener('input', () => {
     clearTimeout(expandTimer);
     externalRequest?.abort();
@@ -102,6 +108,7 @@
     const values = new FormData(externalForm);
     const body = {query:String(values.get('problem') || '').trim(), mode:values.get('mode'), arxiv:values.has('arxiv'),
       openFulltext:values.has('openFulltext'), terms:values.getAll('terms')};
+    externalRequest?.abort();
     const request = new AbortController();
     externalRequest = request;
     const timeout = setTimeout(() => request.abort('timeout'),45000);
@@ -130,12 +137,15 @@
         }
         row.append(versions);outsideResults.append(row);
       }
+      if (Object.values(data.sources).some(value => ['PARTIAL','LIMITED','FAILED'].includes(value))) retryExternal();
+      window.AcademicSearchLab?.external(data, outsideResults, request.signal);
     } catch (error) {
       if (request.signal.reason === 'timeout') externalStatus.textContent = '外部检索超时，请稍后重试。';
       else if (!request.signal.aborted) externalStatus.textContent = error.message || '外部检索暂时不可用。';
+      if (!request.signal.aborted || request.signal.reason === 'timeout') retryExternal();
     } finally {
       clearTimeout(timeout);
-      submit.disabled = false;
+      if (request === externalRequest) submit.disabled = false;
     }
   });
   const topicLinks = [...document.querySelectorAll('[data-topic]')];
@@ -223,11 +233,11 @@
 
   function navigate(url) {
     const before = new URL(location.href);
+    if (!window.CatalogSelection.allow(url.searchParams)) return false;
     if (!before.searchParams.has('work') && url.searchParams.has('work')) {
       const row = [...results.querySelectorAll('[data-work-id]')].find(item => item.dataset.workId === url.searchParams.get('work'));
       lastSelection = row ? {
         scope:before.search, id:row.dataset.workId, top:row.getBoundingClientRect().top,
-        checked:new Set([...results.querySelectorAll('.choose-work:checked')].map(box => box.value)),
         format:document.querySelector('.batch-tools select')?.value
       } : null;
     }
@@ -247,15 +257,13 @@
     }
   }
 
+  window.AcademicSearchNavigate = changes => navigate(changedUrl(changes));
   function resumeList() {
     const saved = lastSelection;
     lastSelection = null;
     if (saved?.scope !== location.search) return;
     const row = [...results.querySelectorAll('[data-work-id]')].find(item => item.dataset.workId === saved.id);
     if (!row) return;
-    const entries = results.querySelectorAll('.choose-work');
-    for (const box of entries) box.checked = saved.checked.has(box.value);
-    entries[0]?.dispatchEvent(new Event('change'));
     const formatSelect = document.querySelector('.batch-tools select');
     if (formatSelect && saved.format) formatSelect.value = saved.format;
     row.querySelector('.result-link').focus({preventScroll:true});
@@ -464,7 +472,7 @@
           button.disabled = false;
         }
       });
-      controls.append(button, status);
+      controls.append(button, el('span','','点击将把当前检索词发送至已配置的扩展服务。'), status);
     }
     return controls.hasChildNodes() ? [controls] : [];
   }
@@ -701,6 +709,9 @@
     document.querySelector('.snapshot-tools').replaceChildren();
     displayedQuery = location.search;
     activeRequest?.abort();
+    externalRequest?.abort();
+    externalStatus.replaceChildren();
+    outsideResults.replaceChildren();
     const request = new AbortController();
     activeRequest = request;
     const state = new URL(location.href).searchParams;
@@ -779,10 +790,11 @@
         syncNavigation(view);
       }
       showRevision(data.revision);
-      referenceOptions();
+      requestAnimationFrame(() => { if (!request.signal.aborted) referenceOptions(); });
       if (view === 'catalog') {
         renderCatalog(data, state);
-        document.dispatchEvent(new CustomEvent('academic:catalog', {detail:{data,state:new URL(location.href).searchParams,results}}));
+        document.dispatchEvent(new CustomEvent('academic:catalog', {detail:{data,state:new URL(location.href).searchParams,results,
+          params:new URLSearchParams(params),signal:request.signal}}));
         resumeList();
       }
       else if (view === 'statistics') {
@@ -868,7 +880,7 @@
     }));
     for (const key of multiKeys) filters[key] = [...new Set([String(values.get(key) || '').trim(), ...splitLines(values.get('extra_' + key))].filter(Boolean))];
     navigate(changedUrl({
-      q, variant: null, type: values.get('type'), from, to, dataset: dataset === 'demo' ? 'demo' : null,
+      q, variant: window.AcademicSearchLab?.variantsFor(q) || null, type: values.get('type'), from, to, dataset: dataset === 'demo' ? 'demo' : null,
       topic: values.get('type') === 'PAPER' ? new URL(location.href).searchParams.get('topic') : null,
       ...filters, size:values.get('size') === '10' ? null : values.get('size'),
       sort: values.get('sort') === 'relevance' ? null : values.get('sort'), work: null, page: null, revision: null, keyword: null, complete: null
@@ -889,7 +901,10 @@
   });
   // Native links between the mobile list and trends only change the fragment.
   window.addEventListener('popstate', () => {
-    if (displayedQuery !== location.search) render();
+    if (displayedQuery === location.search) return;
+    if (window.CatalogSelection.allow(new URLSearchParams(location.search))) render();
+    else history.pushState(null,'',location.pathname+displayedQuery);
   });
+  window.navigateCatalog = navigate;
   render();
 })();

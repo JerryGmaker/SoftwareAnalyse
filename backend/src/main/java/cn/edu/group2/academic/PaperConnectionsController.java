@@ -110,6 +110,55 @@ public class PaperConnectionsController {
             }, paper.scope().toArray());
     }
 
+    // The graph and its exported table must point to a concrete entry of the citing paper.
+    // Do not infer edges from titles, similar papers, author overlap or external citation counts.
+    Map<String,Object> evidence(Map<String,Object> work,long release,int page) {
+        var paper=new Paper(work.get("id").toString(),release,((Number)work.get("contentRevision")).longValue(),
+            Boolean.TRUE.equals(work.get("simulated")),Objects.toString(work.get("doi"),""),"");
+        var keys=referenceKeys(paper);
+        if(keys.isEmpty()) return Map.of("total",0,"items",List.of(),"matchable",false);
+        var args=paper.scope();
+        String sql="SELECT w.id,w.title,w.year,w.lifecycle_state,w.revision,w.details_json " + CITING;
+        long count=0;
+        if(postgres) {
+            String indexed=CITING+" AND academic_reference_keys(w.details_json) && ARRAY["+marks(keys)+"]::text[]";
+            args.addAll(keys);
+            count=db.count("SELECT COUNT(*) "+indexed,args.toArray());
+            sql="SELECT w.id,w.title,w.year,w.lifecycle_state,w.revision,w.details_json "+indexed;
+            args.add(page*20);
+        }
+        final long indexedCount=count;
+        return db.jdbc.query(sql+RECENT+(postgres?" LIMIT 20 OFFSET ?":""),
+            (ResultSetExtractor<Map<String,Object>>) rs -> {
+                var result=new ArrayList<Map<String,Object>>();
+                int matched=0;
+                while(rs.next()) {
+                    var data=json.readTree(rs.getString("details_json")).path("paperAccess");
+                    int number=0;
+                    for(var ref:data.path("references")) {
+                        number++;
+                        String doi=ref.path("doi").asText("").strip();
+                        String key=doi.isEmpty()?"o:"+ref.path("openAlexId").asText("").strip():"d:"+ImportService.normalizeDoi(doi);
+                        if(!keys.contains(key)) continue;
+                        if(!postgres && (++matched<=page*20 || result.size()==20)) break;
+                        var row=new LinkedHashMap<String,Object>();
+                        row.put("id",rs.getString("id"));
+                        row.put("title",rs.getString("title"));
+                        row.put("year",rs.getObject("year"));
+                        row.put("contentRevision",rs.getLong("revision"));
+                        row.put("lifecycleState",rs.getString("lifecycle_state"));
+                        row.put("identifier",key.substring(2));
+                        row.put("source",data.path("referencesSource").asText(""));
+                        row.put("evidenceUrl",data.path("referencesEvidenceUrl").asText(""));
+                        row.put("position",number);
+                        result.add(row);
+                        break;
+                    }
+                }
+                return Map.of("items",result,"total",postgres?indexedCount:matched,"matchable",true);
+            },args.toArray());
+    }
+
     private static String marks(Collection<?> values) {
         return String.join(",", Collections.nCopies(values.size(), "?"));
     }

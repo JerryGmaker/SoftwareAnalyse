@@ -37,6 +37,12 @@ class OpenAlexQuotaService {
         static Snapshot unknown(String status) { return new Snapshot(status,null,null,null,null); }
     }
 
+    Map<String,Object> projectSnapshot() {
+        // A local snapshot only. Monitoring must never refresh or expose linked personal accounts.
+        return db.rows(PUBLIC_COLUMNS+" WHERE q.id='project'").stream().findFirst().map(this::view)
+            .orElse(Map.of("status","UNCHECKED"));
+    }
+
     List<Map<String,Object>> accounts() {
         return db.rows(PUBLIC_COLUMNS+" ORDER BY CASE WHEN q.id='project' THEN 0 ELSE 1 END,u.username")
             .stream().map(this::view).toList();

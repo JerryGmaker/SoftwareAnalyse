@@ -19,7 +19,13 @@ interface CrossrefTransport {
 class CrossrefHttpTransport implements CrossrefTransport {
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
         .followRedirects(HttpClient.Redirect.NEVER).build();
+    @org.springframework.beans.factory.annotation.Autowired
+    private PlatformMeasurements metrics;
     public Response get(URI uri,Map<String,String> headers) {
+        return metrics==null?fetch(uri,headers):
+            metrics.measure(PlatformMeasurements.Kind.CROSSREF,()->fetch(uri,headers),Response::status);
+    }
+    private Response fetch(URI uri,Map<String,String> headers) {
         // This is a fixed API adapter, never an arbitrary-URL fetch proxy.
         if(!"https".equals(uri.getScheme())||!"api.crossref.org".equals(uri.getHost())||uri.getPort()!=-1
             ||uri.getUserInfo()!=null||!(uri.getPath().equals("/robots.txt")||uri.getPath().equals("/works")||uri.getPath().startsWith("/works/")))

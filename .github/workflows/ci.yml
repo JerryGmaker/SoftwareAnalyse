@@ -105,6 +105,13 @@ jobs:
           node ../scripts/test-catalog-web.cjs
           node ../scripts/test-trends-web.cjs
           node ../scripts/test-paper-tools.cjs
+          node ../scripts/test-openalex-quota-web.cjs
+          node ../scripts/test-research-web.cjs
+          node ../scripts/test-web-personal.cjs "http://127.0.0.1:$PORT/api/web/"
+          node ../scripts/test-preferences-web.cjs "http://127.0.0.1:$PORT/api/web/"
+          python3 ../scripts/performance/seed-search-demo.py --port "$PORT" --confirm-local-demo
+          node ../scripts/test-research-flow.cjs "$PORT"
+          node ../scripts/test-search-lab.cjs "$PORT"
       - name: Preserve the offline web upgrade
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

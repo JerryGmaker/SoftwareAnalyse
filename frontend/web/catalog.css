@@ -193,6 +193,8 @@ body:has(.search-region) {overflow-x:clip}
 .record-tools .doi-link:hover {text-decoration:underline}
 .preview-open {display:flex;align-items:center;gap:7px;padding:0;background:none;color:#a7b7ff;border:0}
 .preview-open:hover {color:#e3e8ff}
+.study-link {color:#c1b0ff;text-decoration:none}
+.study-link:hover {text-decoration:underline}
 .preview-open .icon {width:17px;height:17px}
 #results[data-density=compact] {gap:7px}
 #results[data-density=compact] .result-card {padding-block:13px}

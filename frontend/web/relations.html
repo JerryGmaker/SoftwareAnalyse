@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>科研关联 · 学术成果平台</title>
+  <link rel="icon" href="assets/emblem.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="relations.css">
+  <link rel="stylesheet" href="preferences.css">
+  <script defer src="preferences.js"></script>
+  <script defer src="paper-tools.js"></script>
+  <script type="module" src="relations.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#research">跳到主要内容</a>
+  <header class="site-header"><div class="header-inner">
+    <a class="brand" href="./" data-catalog><span class="book-mark" aria-hidden="true"></span>学术成果平台</a>
+    <nav aria-label="主导航">
+      <a href="./" data-catalog>成果检索</a><a href="./?view=statistics" data-catalog>数据统计</a>
+      <a href="directory.html?view=network" data-catalog>学者与合作</a>
+      <a href="account.html#library">文献库</a><a class="workspace-link" href="account.html">个人工作台</a>
+    </nav>
+  </div></header>
+  <main id="research" class="catalog-main">
+    <header class="heading">
+      <div><h1>科研关联</h1><p id="scope"></p></div>
+      <nav id="research-nav" aria-label="科研服务"></nav>
+    </header>
+    <div id="message" role="status" aria-live="polite"></div>
+    <div id="content"></div>
+    <noscript>请启用 JavaScript 以查看关联证据和报表。</noscript>
+  </main>
+</body>
+</html>

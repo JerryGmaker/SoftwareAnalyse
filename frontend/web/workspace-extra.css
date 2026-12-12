@@ -1,0 +1,58 @@
+.account-page .hub-links { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1.2rem; margin:-6px 0 19px; }
+.account-page .hub-links a { display:flex; align-items:center; gap:.5rem; color:var(--periwinkle); text-decoration:none; font-size:.91rem; }
+.account-page .hub-links a:hover { color:var(--ink); }
+.account-page .desk-nav { max-height:calc(100svh - 40px); overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--edge) transparent; }
+.account-page .desk-block { border-top:1px solid var(--line); margin-top:1rem; padding-block:.7rem; }
+.account-page .desk-block:first-child { border:none; margin-top:0; }
+.account-page .desk-block h3 { margin:0 0 .65rem; }
+.account-page .desk-hint,.account-page .recovery { color:var(--muted); font-size:.86rem; line-height:1.65; margin:.48rem 0; }
+.account-page .device-row,.account-page .lab-record { border-top:1px solid var(--line); padding-block:.85rem; }
+.account-page .lab-record .field:has(input[type=checkbox]) { overflow-wrap:anywhere; color:var(--ink); font-size:.96rem; }
+.account-page .lab-record.grouped { padding-left:1.1rem; border-left:2px solid var(--edge); }
+.account-page .private-note { border-radius:12px; padding:.2rem 1rem; background:var(--raised); margin-top:.8rem; }
+.account-page .private-note mark { background:#574421; color:#ffe5a8; padding:.15rem; }
+.account-page .private-note dd,.account-page #research-card .desk-block p { white-space:pre-wrap; }
+.account-page .queue-filter { display:flex; flex-wrap:wrap; align-items:end; gap:.65rem; }
+.account-page .queue-filter .field { flex:1 1 10rem; }
+.account-page .queue-filter button { min-height:42px; }
+.account-page .desk-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.account-page .desk-fields > :is(div,section,button,.field:has(textarea,input[type=file])) { grid-column:1/-1; }
+.account-page .desk-fields .desk-block .field { margin-block:.7rem; }
+.account-page .import-results { max-height:295px; overflow:auto; background:var(--control); padding:1rem 1rem 1rem 2.5rem; }
+.account-page .import-results [data-kind=FAILED] { color:var(--danger); }
+.account-page .import-results [data-kind=NEW] { color:#7de5ca; }
+.account-page .import-results [data-kind=CONFLICT] { color:#ffd593; }
+.account-page .comparison-wrap { overflow:auto; max-height:68svh; border:1px solid var(--line); border-radius:12px; }
+.account-page .comparison { width:max-content; min-width:100%; border-collapse:separate; border-spacing:0; }
+.account-page .comparison :is(td,th) { width:270px; max-width:320px; padding:.55rem; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
+.account-page .comparison th { position:sticky; background:var(--raised); overflow-wrap:anywhere; }
+.account-page .comparison thead th { top:0; z-index:2; }
+.account-page .comparison th:first-child { left:0; width:95px; }
+.account-page .comparison thead th:first-child { z-index:3; }
+.account-page .comparison .page-link,.account-page #research-card .lab-record .page-link { background:none; padding:0; border:0; color:var(--periwinkle); }
+.account-page .comparison textarea { min-height:64px; }
+.account-page .recovery .desk-form { margin-top:1rem; }
+.account-page .recovery > summary { color:var(--accent); font-size:.84rem; }
+.account-page #research-card .desk-heading div { flex:1; }
+.account-page #research-card a { white-space:normal; }
+@media(max-width:860px) {
+ .account-page .desk-nav { max-height:none; }
+ .account-page #desk-tools { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:650px) {
+ .account-page .hub-links { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; margin:.9rem 0; }
+ .account-page .hub-links a { font-size:.81rem; justify-content:center; text-align:center; }
+ .account-page .hub-links svg { display:none; }
+ .account-page .desk-fields { grid-template-columns:1fr; }
+ .account-page #desk-tools { grid-template-columns:repeat(3,minmax(0,1fr)); }
+ .account-page .comparison :is(td,th) { width:195px; }
+ .account-page .comparison th:first-child { width:78px; font-size:.83rem; }
+ .account-page .queue-filter .field { flex-basis:8rem; }
+}
+@media print {
+ .account-page :is(.site-header,.action-bar,.skip-link) { display:none!important; }
+ .account-page,.account-page #research-card,.account-page #research-card * { background:white!important; color:black!important; box-shadow:none; border-color:#ddd; }
+ .account-page #research-card { padding:0; border:none; }
+ .account-page .account-main { width:100%; }
+ .account-page .lab-record { break-inside:avoid; }
+}

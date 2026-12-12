@@ -39,13 +39,14 @@ async function run() {
       if (p === '/api/works') return route.fulfill({json:{revision:3,dataset:'real',size:10,page:0,total:2,
         items:[work,{...work,id:'w2',title:'Excluded second title'}]}});
       if (p === '/api/works/w1') return route.fulfill({json:{...work,revision:3}});
+      if (p === '/api/works/selection') return route.fulfill({json:[work]});
       if (p.endsWith('/connections')) return route.fulfill({json:{citing:[{id:'w2',title:'Citing article'}],related:[]}});
       return route.abort();
     });
     await page.goto(home);
     await page.locator('.choose-work').first().check();
     await page.locator('.batch-tools select').selectOption('csv');
-    const [csv] = await Promise.all([page.waitForEvent('download'),page.locator('.batch-tools button').click()]);
+    const [csv] = await Promise.all([page.waitForEvent('download'),page.locator('.batch-tools .export-bar button').click()]);
     const data = await fs.readFile(await csv.path(),'utf8');
     assert.ok(data.includes(work.title) && !data.includes('Excluded second title'));
     await page.locator('.result-link').first().click();

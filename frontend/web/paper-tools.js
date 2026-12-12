@@ -61,9 +61,9 @@
   }
 
   function table(works) {
-    return [['题名','作者或贡献者','年份','载体','DOI','成果编号','类型','被引次数','开放获取','数据集'],
+    return [['题名','作者或贡献者','年份','载体','DOI','成果编号','类型','被引次数','开放获取','数据集','成果 ID','目录版本','原始标识'],
       ...works.map(w => [w.title,names(w).join('、'),year(w),w.venue,w.doi,w.identifier,w.type,w.citationCount,
-        w.oaStatus,w.simulated ? '演示数据' : '真实数据'].map(text))];
+        w.oaStatus,w.simulated ? '演示数据' : '真实数据',w.id,w.revision ?? w.contentRevision,w.identifier].map(text))];
   }
   function csv(value) {
     // Always quote, and prevent a title or author from becoming a spreadsheet formula.
@@ -106,14 +106,14 @@
     const escape = v => v.replace(/[\u0000-\u001f\ufffe\uffff]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
     const body = rows.map((row,i) => '<row r="' + (i+1) + '">' + row.map((v,j) =>
       '<c r="' + String.fromCharCode(65+j) + (i+1) + '" t="inlineStr"><is><t>' + escape(v) + '</t></is></c>').join('') + '</row>').join('');
-    const cols = [55,32,10,34,32,20,14,12,16,15].map((width,i) =>
+    const cols = rows[0].map((_,i) => [55,32,10,34,32,20,14,12,16,15,40,14,32][i]||24).map((width,i) =>
       '<col min="' + (i+1) + '" max="' + (i+1) + '" width="' + width + '" customWidth="1"/>').join('');
     return archive({
       '[Content_Types].xml':'<Types xmlns="' + base + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
       '_rels/.rels':link('officeDocument','xl/workbook.xml'),
       'xl/workbook.xml':'<workbook xmlns="' + main + '" xmlns:r="' + rel + '"><sheets><sheet name="学术成果" sheetId="1" r:id="rId1"/></sheets></workbook>',
       'xl/_rels/workbook.xml.rels':link('worksheet','worksheets/sheet1.xml'),
-      'xl/worksheets/sheet1.xml':'<worksheet xmlns="' + main + '"><cols>' + cols + '</cols><sheetData>' + body + '</sheetData><autoFilter ref="A1:J' + rows.length + '"/></worksheet>'
+      'xl/worksheets/sheet1.xml':'<worksheet xmlns="' + main + '"><cols>' + cols + '</cols><sheetData>' + body + '</sheetData><autoFilter ref="A1:' + String.fromCharCode(64+rows[0].length) + rows.length + '"/></worksheet>'
     });
   }
   function build(works, format) {
@@ -140,10 +140,13 @@
     button.className = 'secondary-button';
     button.type = 'button';
     button.textContent = typeof items === 'function' ? '批量导出' : '导出 ' + items.length + ' 条';
-    button.addEventListener('click', () => {
-      const works = selection();
-      if (!works.length) return;
-      save(build(works,select.value), '学术成果-' + works.length + '.' + formats[select.value][1]);
+    button.addEventListener('click', async () => {
+      button.disabled=true;
+      try {
+        const works = await selection();
+        if (!works.length) return;
+        save(build(works,select.value), '学术成果-' + works.length + '.' + formats[select.value][1]);
+      } finally { button.disabled=false; }
     });
     box.append(select,button);
     return box;
@@ -179,7 +182,7 @@
     box.append(summary,bar,output,hint);
     return box;
   }
-  const api = {exportBar, cite, save, build, citation};
+  const api = {exportBar, cite, save, build, citation, workbook};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PaperTools = api;
 })();

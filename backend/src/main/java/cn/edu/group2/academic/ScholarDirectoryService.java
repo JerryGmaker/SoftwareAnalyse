@@ -19,9 +19,13 @@ public class ScholarDirectoryService {
     public Object search(String q,String dataset,String institution,String field,String fieldScope,boolean descendants,Integer page,int size,Long requested) {
         if(q.length()>80||institution.length()>80||field.length()>100||!Set.of("real","demo").contains(dataset)||!Set.of("profile","outcomes").contains(fieldScope)||size<1||size>100||page!=null&&(page<0||(long)page*size>=10000)) throw ApiException.bad("人员筛选或分页参数无效");
         long revision=version(requested);String needle=q.strip().toLowerCase(Locale.ROOT);var args=new ArrayList<Object>();args.add(dataset.equals("demo"));
-        String where="s.simulated=? AND (LOWER(s.name) LIKE ? ESCAPE '!' OR s.id=? OR EXISTS(SELECT 1 FROM entity_alias a JOIN match_review r ON r.id=a.review_id WHERE a.kind='PERSON' AND a.target_id=s.id AND r.published_revision<=? AND (LOWER(a.alias_text) LIKE ? ESCAPE '!' OR a.alias_hash=?)))";
+        String where="s.simulated=? AND (LOWER(s.name) LIKE ? ESCAPE '!' OR s.id=? OR EXISTS(SELECT 1 FROM entity_alias a JOIN match_review r ON r.id=a.review_id WHERE a.kind='PERSON' AND a.target_id=s.id AND r.published_revision<=? AND (LOWER(a.alias_text) LIKE ? ESCAPE '!' OR a.alias_hash=?))";
         String like="%"+needle.replace("!","!!").replace("%","!%").replace("_","!_")+"%";args.add(like);args.add(q.strip());args.add(revision);args.add(like);args.add(AuthService.hash(InstitutionService.key(q)));
-        where+=" AND NOT EXISTS(SELECT 1 FROM scholar_directory_state sc WHERE sc.scholar_id=s.id AND sc.created_revision>?)";args.add(revision);
+        if (!needle.isBlank()) {
+            where+=" OR EXISTS (SELECT 1 FROM desk_resume dr JOIN portal_binding pb ON pb.user_id=dr.user_id WHERE pb.scholar_id=s.id AND dr.published=TRUE AND LOWER(dr.public_aliases) LIKE ? ESCAPE '!')";
+            args.add(like);
+        }
+        where+=") AND NOT EXISTS(SELECT 1 FROM scholar_directory_state sc WHERE sc.scholar_id=s.id AND sc.created_revision>?)";args.add(revision);
         if(!institution.isBlank()) {where+=" AND "+InstitutionSql.canonical("s.institution_id",revision)+"=?";args.add(institutions.canonical(institution.strip(),revision));}
         if(!field.isBlank()) {
             if(fieldScope.equals("profile")) {
@@ -33,6 +37,20 @@ public class ScholarDirectoryService {
         }
         int limit=page==null?100:size;long offset=page==null?0:(long)page*size;var paged=new ArrayList<>(args);paged.add(limit);paged.add(offset);
         var items=db.rows("SELECT s.*,CASE WHEN p.user_id IS NULL THEN FALSE ELSE TRUE END AS claimed FROM scholar s LEFT JOIN portal_binding p ON p.scholar_id=s.id WHERE "+where+" ORDER BY s.name,s.id LIMIT ? OFFSET ?",paged.toArray());
+        if (!needle.isBlank()&&!items.isEmpty()) {
+            String marks=String.join(",",Collections.nCopies(items.size(),"?"));
+            var values=new ArrayList<Object>(List.of(revision,revision,dataset.equals("demo")));
+            items.forEach(item->values.add(item.get("id")));
+            var examples=new HashMap<Object,Object>();
+            for (var example:db.rows("""
+                SELECT scholar_id,title FROM (
+                    SELECT c.scholar_id,w.title,ROW_NUMBER() OVER(PARTITION BY c.scholar_id ORDER BY w.citation_count DESC NULLS LAST,w.year DESC,w.id) AS pos
+                    FROM contributor_revision c JOIN work_revision w ON w.id=c.work_id AND w.revision=c.revision
+                    WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=? AND w.lifecycle_state='ACTIVE' AND c.scholar_id IN (%s)
+                ) ranked WHERE pos=1
+                """.formatted(marks),values.toArray())) examples.put(example.get("scholarId"),example.get("title"));
+            for (var item:items) if(examples.containsKey(item.get("id"))) item.put("exampleWork",examples.get(item.get("id")));
+        }
         for(var item:items) {
             String raw=Objects.toString(item.get("institutionId"),"");if(!raw.isBlank()) {String canonical=institutions.canonical(raw,revision);item.put("canonicalInstitutionId",canonical);try {var profile=institutions.profile(canonical,revision);item.put("institutionName",profile.get("name"));item.put("institutionState",profile.get("state"));} catch(ApiException ex) {if(ex.status!=404) throw ex;item.put("institutionName","该目录版本尚未登记此机构");item.put("institutionState","UNAVAILABLE");}}
             item.put("aliases",aliases(item.get("id").toString(),revision));var declared=fields(item.get("id").toString(),revision);item.put("researchFields",declared.get("fields"));item.put("fieldSourceName",declared.get("sourceName"));item.put("fieldSourceUrl",declared.get("sourceUrl"));

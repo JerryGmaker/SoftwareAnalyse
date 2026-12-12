@@ -1,0 +1,12 @@
+{
+  "sourcePort": 54473,
+  "restorePort": 54474,
+  "shutdownMs": 2795,
+  "backupMs": 22841,
+  "restoreCopyMs": 27512,
+  "restartMs": 1082,
+  "verifyMs": 2102,
+  "totalMs": 56332,
+  "matched": true,
+  "backupBytes": 1558867690.0
+}
