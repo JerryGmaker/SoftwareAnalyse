@@ -121,7 +121,7 @@ export function mountMatches(host,view) {
   const sources = node('section'), reviews = node('section');
   const endpoint = '/api/admin/matches';
   const kind = {PERSON:'人物署名',INSTITUTION:'署名机构'};
-  host.append(node('h3','来源署名与复核候选'),sources,node('h3','复核队列'),reviews);
+  host.append(node('h3','复核队列'),reviews,node('h3','来源署名与复核候选'),sources);
   const loadSources = listView(sources,view,endpoint + '/sources',{
     filters:[field('复核类型','kind',{options:kind}),field('限定成果编号','workId')],
     rowLabel:row => (row.name || row.rawName || '源署名') + ' · ' + row.title,

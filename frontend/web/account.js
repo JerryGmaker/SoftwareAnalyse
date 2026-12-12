@@ -6,6 +6,8 @@ const workspace = document.querySelector('#workspace-panel');
 const content = document.querySelector('#workspace-content');
 const loginForm = document.querySelector('#login-form');
 const registerForm = document.querySelector('#register-form');
+const loginTab = document.querySelector('#login-tab');
+const registerTab = document.querySelector('#register-tab');
 const authMessage = document.querySelector('#auth-message');
 const workspaceMessage = document.querySelector('#workspace-message');
 const logout = document.querySelector('#logout');
@@ -36,6 +38,11 @@ let user = null;
 let destroyWorkspace;
 let authAttempt;
 
+// One lightweight vector surface stays crisp as the workspace banner resizes.
+const wave = document.querySelector('.desk-wave path');
+wave.setAttribute('d',Array.from({length:22}, (_,i) =>
+  `M0 ${28 + i*3} C130 ${-35 + i*3} 160 ${133 - i*3} 300 ${60 - i} S445 ${-8 + i*5} 640 ${90 - i*3}`
+).join(' '));
 for (const item of document.querySelectorAll('[data-icon]')) item.prepend(deskIcon(item.dataset.icon));
 for (const toggle of document.querySelectorAll('.password-toggle input')) {
   toggle.addEventListener('change', () => {
@@ -52,17 +59,19 @@ function syncHeader(tab) {
 function showAuthForm() {
   if (user) return;
   authAttempt?.abort();
+  auth.hidden = false;
   const registration = location.hash === '#register';
-  syncHeader(location.hash.slice(1));
+  const tab = location.hash.slice(1);
+  if (!registration) loginTab.href = sections.has(tab) ? location.hash : '#login';
+  syncHeader(loginTab.hash.slice(1));
   document.querySelector('#auth-heading').textContent = registration ? '注册账号' : '登录工作台';
   document.querySelector('#auth-intro').textContent = registration
-    ? '建立个人文献库，申请科研人员身份后可认领和补录研究成果。'
-    : '按研究主题整理文献，记录阅读进度，随时回到上一次检索。';
+    ? '建立个人文献库，申请科研身份，认领研究成果。'
+    : '整理收藏，跟进阅读，回到上一次检索。';
   loginForm.hidden = registration;
   registerForm.hidden = !registration;
-  document.querySelector('#login-tab').removeAttribute('aria-current');
-  document.querySelector('#register-tab').removeAttribute('aria-current');
-  document.querySelector(registration ? '#register-tab' : '#login-tab').setAttribute('aria-current', 'page');
+  loginTab.parentElement.hidden = !registration;
+  registerTab.parentElement.hidden = registration;
   for (const form of [loginForm, registerForm]) {
     form.elements.password.value = '';
     form.elements.password.type = 'password';
@@ -88,7 +97,6 @@ function clearSession(message) {
   document.querySelector('#workspace-user').textContent = '';
   document.querySelector('.workspace-avatar').textContent = '';
   deskTools.replaceChildren();
-  auth.hidden = false;
   history.replaceState(null, '', location.pathname + '#login');
   showAuthForm();
   authMessage.textContent = message;
@@ -140,13 +148,14 @@ function renderIdentity() {
   document.querySelector('#workspace-user').replaceChildren(name,role);
   document.querySelector('.workspace-avatar').textContent = Array.from(name.trim())[0]?.toUpperCase() || '';
   document.querySelector('#workspace-title').textContent = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
+  document.querySelector('.desk-section-label').textContent = user.role === 'ADMIN' ? '平台管理' : '研究与账号';
   deskTools.replaceChildren();
   for (const [key,label] of Object.entries(workspaceTools(user))) {
     const item = document.createElement('button');
     item.type = 'button';
     item.dataset.desk = key;
     item.append(deskIcon(key),label);
-    if (location.hash === '#' + key) item.setAttribute('aria-current','page');
+    if (location.hash.split('/')[0] === '#' + key) item.setAttribute('aria-current','page');
     deskTools.append(item);
   }
 }
@@ -179,7 +188,7 @@ function enterWorkspace(result) {
 function displayDesk() {
   destroyWorkspace?.();
   content.replaceChildren();
-  const tab = location.hash.slice(1);
+  const [tab,subview] = location.hash.slice(1).split('/');
   const section = sections.get(tab);
   syncHeader(tab);
   const route = section || Object.hasOwn(workspaceTools(user),tab) ? tab : 'workspace';
@@ -189,7 +198,7 @@ function displayDesk() {
   }
   const onHome = () => { location.hash = 'workspace'; };
   destroyWorkspace = section ? mountLibrary(content, {request, section})
-    : mountWorkspace(content, { user, request, refreshUser, route, onHome });
+    : mountWorkspace(content, { user, request, refreshUser, route, subview, onHome });
 }
 
 async function restoreSession(expiredMessage = '') {
@@ -221,7 +230,6 @@ async function restoreSession(expiredMessage = '') {
     token = '';
     expiredMessage = error.message;
   }
-  auth.hidden = false;
   showAuthForm();
   authMessage.textContent = expiredMessage;
   if (expiredMessage) authMessage.dataset.error = 'true';
@@ -247,7 +255,7 @@ async function submit(event) {
     if (attempt.signal.aborted) return;
     form.reset();
     if (registration) {
-      history.replaceState(null, '', '#login');
+      history.replaceState(null, '', loginTab.hash);
       showAuthForm();
       loginForm.elements.username.value = body.username;
       authMessage.textContent = '注册成功，请使用刚设置的密码登录。';
@@ -282,7 +290,9 @@ loginForm.addEventListener('submit', submit);
 registerForm.addEventListener('submit', submit);
 deskNav.addEventListener('click', event => {
   const item = event.target.closest('[data-desk]');
-  if (item && !item.hasAttribute('aria-current')) location.hash = item.dataset.desk;
+  if (!item) return;
+  if (item.dataset.desk === 'workspace' && location.hash === '#workspace') displayDesk();
+  else if (!item.hasAttribute('aria-current') || item.dataset.desk === 'workspace') location.hash = item.dataset.desk;
 });
 window.addEventListener('hashchange', () => {
   if (location.hash === '#account-main') return;

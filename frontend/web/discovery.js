@@ -35,7 +35,8 @@
       const selected = choices.filter(item => item.checked).length;
       check.checked = selected === count;
       check.indeterminate = selected > 0 && selected !== count;
-      title.textContent = selected ? '已选 ' + selected + ' 条' : '本页 ' + count + ' 条';
+      title.textContent = selected ? '已选 ' + selected + ' 条' : '全选本页';
+      label.classList.toggle('has-selection',selected>0);
     }
     label.append(check,title);
     check.addEventListener('change', () => {
@@ -47,6 +48,93 @@
     update();
     return label;
   }
+  function icon(name) {
+    const glyph=el('span','icon i-'+name);
+    glyph.setAttribute('aria-hidden','true');
+    return glyph;
+  }
+
+  // Fetch only the current record. A preview does not register a visit or a PDF download.
+  function quickReader(cards, revision) {
+    let current=0, request;
+    const dialog=el('dialog','quick-reader');
+    dialog.setAttribute('aria-label','成果速览');
+    const top=el('header'), body=el('div','quick-body'), footer=el('footer');
+    const count=el('span');
+    const button=(text,name,click)=>{
+      const b=el('button','secondary-button');
+      b.type='button';
+      b.setAttribute('aria-label',text);
+      b.title=text;
+      if(name) b.append(icon(name));
+      else b.textContent=text;
+      b.addEventListener('click',click);
+      return b;
+    };
+    const prev=button('上一项',null,()=>open(current-1));
+    const next=button('下一项',null,()=>open(current+1));
+    const close=button('关闭速览','close',()=>dialog.close());
+    const full=el('a','primary-button','查看完整详情');
+    full.dataset.route='';
+    full.append(icon('right'));
+    footer.append(prev,next,full);
+    top.append(el('h2',null,'成果速览'),count,close);
+    body.setAttribute('aria-live','polite');
+    dialog.append(top,body,footer);
+    dialog.addEventListener('close',()=>{request?.abort();dialog.remove()});
+    dialog.addEventListener('click',e=>{
+      if(e.target===dialog && e.clientX<dialog.getBoundingClientRect().left) dialog.close();
+    });
+    dialog.addEventListener('keydown',e=>{
+      if (e.target.closest('input,textarea,select') || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key==='ArrowLeft') prev.click();
+      if (e.key==='ArrowRight') next.click();
+    });
+    async function open(index) {
+      if(index<0 || index>=cards.length) return;
+      const card=cards[index];
+      current=index;
+      request?.abort();
+      const controller=new AbortController();
+      request=controller;
+      const timer=setTimeout(()=>controller.abort('timeout'),15000);
+      if (!dialog.open) {document.body.append(dialog);dialog.showModal()}
+      prev.disabled=index===0;
+      next.disabled=index===cards.length-1;
+      count.textContent=(index+1)+' / '+cards.length;
+      full.href=card.querySelector('.result-link').href;
+      const copy=card.querySelector('.card-info').cloneNode(true);
+      copy.querySelectorAll('input,a,button').forEach(node=>node.remove());
+      const heading=el('h3',null,card.querySelector('.result-link').textContent);
+      const details=el('div');
+      details.append(el('p','loading-state','正在读取题录…'));
+      body.replaceChildren(copy,heading,el('p','result-meta',card.querySelector('.result-meta')?.textContent),details);
+      body.scrollTop=0;
+      try {
+        const res=await fetch('/api/works/'+encodeURIComponent(card.dataset.workId)+'?'+new URLSearchParams({revision}),{signal:controller.signal});
+        if(!res.ok) throw Error();
+        const work=await res.json();
+        if(controller.signal.aborted || !dialog.open) return;
+        details.replaceChildren();
+        const keywords=work.details?.keywords;
+        if(Array.isArray(keywords)) {
+          const terms=el('div','preview-terms');
+          for(const s of keywords.filter(k=>typeof k==='string').slice(0,10)) terms.append(el('span',null,s));
+          if(terms.childElementCount) details.append(terms);
+        }
+        details.append(el('h4',null,'摘要'),el('p','preview-abstract',work.abstractText || '当前来源未提供摘要。'));
+        const toolsRow=el('div','record-tools');
+        toolsRow.append(tools.cite(work));
+        if (work.type==='PAPER') pdfActions(work,toolsRow);
+        details.append(toolsRow);
+      } catch {
+        if (request!==controller || !dialog.open) return;
+        details.replaceChildren(el('p',null,'暂时无法读取这条成果。'),button('重试',null,()=>open(index)));
+      } finally {clearTimeout(timer)}
+    }
+    return open;
+  }
+
   function catalog({detail:{data,state,results}}) {
     window.academicTrends?.show(data.dataset);
     window.AcademicLibrary?.catalog(data,state);
@@ -60,7 +148,8 @@
     const cards = [...results.querySelectorAll('article[data-work-id]')];
     const works = new Map(data.items.map(w => [w.id,w]));
     const choices = [];
-    for (const card of cards) {
+    const preview=quickReader(cards,data.revision);
+    for (const [index,card] of cards.entries()) {
       const work = works.get(card.dataset.workId);
       if (!work) continue;
       const choose = el('input','choose-work');
@@ -77,7 +166,11 @@
       if (window.AcademicLibrary) head.append(window.AcademicLibrary.favorite(work));
       card.prepend(head);
       const foot = el('div','record-tools');
-      foot.append(tools.cite(work));
+      const quick=el('button','preview-open');
+      quick.type='button';
+      quick.append(icon('eye'),'速览');
+      quick.addEventListener('click',()=>preview(index));
+      foot.append(quick,tools.cite(work));
       if (work.doi) {
         const link = external('DOI · ' + work.doi,'https://doi.org/' + work.doi.split('/').map(encodeURIComponent).join('/'),'doi-link');
         if (link) foot.append(link);
@@ -89,14 +182,14 @@
       const selected = choices.filter(c => c.checked).map(c => works.get(c.value));
       return selected.length ? selected : data.items;
     });
-    bar.title = '未勾选时导出本页，勾选后仅导出选中成果';
+    bar.title = '导出已勾选的成果';
     batch.append(selectAll(choices,data.items.length),bar);
     const graph = results.querySelector(':scope > a[href*="view=network"]');
     if (graph) {
       graph.textContent = '共著网络';
       batch.append(graph);
     }
-    cards[0]?.before(batch);
+    document.querySelector('#view-actions').prepend(batch);
   }
 
   function keywords(work,header) {

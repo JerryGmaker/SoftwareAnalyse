@@ -22,15 +22,17 @@
     </nav>
   </div></header>
   <main id="directory" class="catalog-main migration-page">
-    <nav id="directory-nav" aria-label="资料目录"></nav>
-    <section aria-labelledby="directory-title">
-      <header class="directory-heading">
-        <div>
+    <header class="directory-heading">
+      <div>
+        <div class="directory-title-row">
           <h1 id="directory-title" tabindex="-1">学者与合作</h1>
-          <p id="directory-hint"></p>
+          <div id="directory-context"></div>
         </div>
-        <div id="directory-context"></div>
-      </header>
+        <p id="directory-hint"></p>
+      </div>
+      <nav id="directory-nav" aria-label="资料目录"></nav>
+    </header>
+    <section aria-labelledby="directory-title">
       <p id="directory-status" role="status"></p>
       <div id="directory-body"></div>
     </section>

@@ -7,12 +7,15 @@
   <title>学术成果检索与分享平台</title>
   <link rel="stylesheet" href="portal.css">
   <link rel="stylesheet" href="migration.css">
+  <link rel="stylesheet" href="catalog.css">
   <link rel="stylesheet" href="insights.css">
   <link rel="icon" href="assets/emblem.svg" type="image/svg+xml">
   <script defer src="paper-tools.js"></script>
   <script defer src="library.js"></script>
   <script defer src="trends.js"></script>
   <script defer src="discovery.js"></script>
+  <script defer src="constellation.js"></script>
+  <script defer src="insights.js"></script>
   <script defer src="portal.js"></script>
 </head>
 <body>
@@ -30,16 +33,25 @@
     </div>
   </header>
   <main class="catalog-main" id="catalog-main">
-    <div class="search-region" role="search" aria-label="检索与统计筛选">
+    <div class="search-region">
       <div class="masthead">
-        <div class="campus" data-section="catalog">
-          <img src="assets/campus.webp" width="2172" height="724" alt="" fetchpriority="high">
+        <section class="discovery-art" data-section="catalog" aria-label="研究主题图谱">
+          <div class="constellation" role="group" tabindex="0" aria-label="拖动或用左右方向键旋转图谱，选择主题检索论文，Home 键复位">
+            <a data-map-topic="artificial-intelligence" href="?topic=artificial-intelligence" data-route aria-label="图谱检索人工智能">人工智能</a>
+            <a data-map-topic="data-mining" href="?topic=data-mining" data-route aria-label="图谱检索数据挖掘">数据挖掘</a>
+            <a data-map-topic="human-computer-interaction" href="?topic=human-computer-interaction" data-route aria-label="图谱检索人机交互">人机交互</a>
+            <a data-map-topic="cybersecurity" href="?topic=cybersecurity" data-route aria-label="图谱检索信息安全">信息安全</a>
+          </div>
+          <button class="map-toggle" type="button" aria-label="展开主题图谱" title="展开主题图谱" aria-expanded="false"><span class="icon i-expand" aria-hidden="true"></span></button>
+        </section>
+        <div class="search-intro" data-section="catalog">
+          <h1>学术成果<span>检索</span></h1>
+          <p>探索论文、专利、科研项目与获奖成果</p>
         </div>
-        <h1 data-section="catalog">学术成果检索</h1>
-        <div class="search-line">
+        <div class="search-line" role="search" aria-label="成果检索">
           <label class="type-select"><span class="sr-only">成果类型</span><select name="type" form="search-form"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
           <label class="query-label"><span class="sr-only">检索关键词</span>
-            <input form="search-form" name="q" type="search" placeholder="输入题名、关键词、DOI、arXiv ID 或成果编号" maxlength="500" aria-keyshortcuts="/">
+            <input form="search-form" name="q" type="search" placeholder="输入题名、关键词、DOI 或 arXiv ID" maxlength="500" aria-keyshortcuts="/">
           </label>
           <kbd class="shortcut" aria-hidden="true">/</kbd>
           <button class="primary-button" type="submit" form="search-form"><span class="icon i-search" aria-hidden="true"></span>检索</button>
@@ -65,15 +77,23 @@
       </div>
       <div class="filter-strip">
         <form id="search-form">
-          <div class="filters primary-filters">
-            <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label><span class="icon i-calendar" aria-hidden="true"></span>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>
-            <label class="sort-by"><span class="sr-only">排序</span><span class="icon i-sort" aria-hidden="true"></span><select name="sort"><option value="relevance">相关度排序</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
-            <label>每页 <select name="size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
-            <button class="reset-button" type="button" data-reset-search><span class="icon i-reset" aria-hidden="true"></span>重置</button>
-          </div>
+          <header class="catalog-toolbar">
+            <div class="feed-title" data-section="catalog">
+              <h2 id="results-heading" tabindex="-1">检索结果</h2>
+              <div id="result-summary" role="status"></div>
+            </div>
+            <div class="feed-title" data-section="statistics"><h1 id="stats-heading">数据统计</h1><span class="catalog-label"><i></i><span data-dataset-label></span> · <span data-revision-label></span></span></div>
+            <label class="sort-by" data-section="catalog"><span class="sr-only">排序</span><span class="icon i-sort" aria-hidden="true"></span><select name="sort"><option value="relevance">相关度排序</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
+          </header>
           <details class="advanced" id="advanced-search">
             <summary><span class="icon i-filter" aria-hidden="true"></span>更多筛选</summary>
             <div class="filter-content">
+              <h2>基础条件</h2>
+              <div class="filters primary-filters">
+                <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label><span class="icon i-calendar" aria-hidden="true"></span>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>
+                <label data-section="catalog">每页 <select name="size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
+                <button class="reset-button" type="button" data-reset-search><span class="icon i-reset" aria-hidden="true"></span>重置</button>
+              </div>
               <h2>论文与开放获取</h2>
               <div class="filters">
                 <label>布尔表达式 <input name="booleanQuery" maxlength="500" aria-describedby="boolean-search-help" placeholder='"software testing" AND NOT Android'></label>
@@ -129,26 +149,31 @@
         </details>
         <button id="apply-changes" type="submit" form="search-form" class="primary-button" hidden>应用更改</button>
         <div id="applied-filters" role="group" aria-label="已应用的筛选条件" hidden></div>
+        <div id="view-actions" data-section="catalog">
+          <span class="catalog-label"><i></i><span data-dataset-label></span> · <span data-revision-label></span></span>
+          <a class="jump-trends" href="#trends">下载榜与热词</a>
+          <div class="snapshot-tools"></div>
+        </div>
       </div>
     </div>
     <div data-section="catalog" class="catalog-layout">
       <section class="catalog-feed" aria-labelledby="results-heading">
-        <header class="section-heading"><h2 id="results-heading" tabindex="-1">检索结果</h2><div id="result-summary" role="status"></div><a class="jump-trends" href="#trends">下载榜与热词</a><span class="catalog-label"><i></i><span data-dataset-label></span><span aria-hidden="true"> / </span><span data-revision-label></span></span></header>
-        <div id="results" aria-live="polite"></div><nav id="pagination" aria-label="结果分页"></nav>
+        <div id="results" aria-live="polite"></div>
+        <nav id="pagination" aria-label="结果分页"></nav>
       </section>
       <aside class="catalog-rail">
         <section id="trends" class="trends" tabindex="-1" aria-label="站内热榜"></section>
         <a class="jump-trends" href="#results-heading">返回检索结果</a>
         <nav class="shelf" aria-label="个人文献库">
-          <h2>我的文献库</h2>
-          <a href="account.html#library">收藏与标签</a>
-          <a href="account.html#reading">继续阅读</a>
-          <a href="account.html#searches">检索历史</a>
+          <h2>快捷入口</h2>
+          <a href="account.html#library"><span class="icon i-bookmark" aria-hidden="true"></span>我的收藏</a>
+          <a href="account.html#reading"><span class="icon i-book" aria-hidden="true"></span>阅读记录</a>
+          <a href="account.html#searches"><span class="icon i-history" aria-hidden="true"></span>检索历史</a>
+          <a href="directory.html?view=network" data-network><span class="icon i-graph" aria-hidden="true"></span>共著图谱</a>
         </nav>
       </aside>
     </div>
     <section data-section="statistics" hidden aria-labelledby="stats-heading">
-      <header class="section-heading"><div><h1 id="stats-heading">数据统计</h1></div><span class="catalog-label"><i></i><span data-dataset-label></span> / <span data-revision-label></span></span></header>
       <div id="statistics" aria-live="polite"></div>
     </section>
     <section data-section="detail" hidden aria-label="成果详情"><div id="detail" aria-live="polite"></div></section>

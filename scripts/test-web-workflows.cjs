@@ -56,10 +56,25 @@ async function testWorkflows(browser, origin) {
     await applicant.getByRole('button',{name:/来源候选/}).click();
     await applicant.getByRole('heading',{name:'来源署名候选',exact:true}).waitFor();
     await applicant.goto(new URL('directory.html?view=network&dataset=demo',url).href);
-    await button(applicant,'加载共著网络').click();
-    await applicant.locator('canvas[aria-label]').waitFor();
+    const graph = applicant.locator('canvas[aria-label]');
+    await graph.waitFor();
+    await button(applicant,'关系层级').click();
+    assert.equal(await button(applicant,'关系层级').getAttribute('aria-pressed'),'true');
+    await button(applicant,'放大').click();
+    const zoom = applicant.locator('.network-toolbar output');
+    assert.equal(await zoom.textContent(),'125%');
+    await graph.press('Home');
+    assert.equal(await zoom.textContent(),'100%');
+    await button(applicant,'机构分组').click();
+    assert.equal(await button(applicant,'机构分组').getAttribute('aria-pressed'),'true');
     await applicant.getByLabel('起点学者编号').fill(edge.source);
     await applicant.getByLabel('终点学者编号').fill(edge.target);
+    await Promise.all([
+      applicant.waitForResponse('**/api/graph?*'),
+      button(applicant,'加载共著网络').click()
+    ]);
+    assert.equal(await applicant.getByLabel('起点学者编号').inputValue(),edge.source);
+    assert.equal(await applicant.getByLabel('终点学者编号').inputValue(),edge.target);
     const [shortest] = await Promise.all([
       applicant.waitForResponse('**/api/graph/path?*'),
       button(applicant,'计算最短共著路径').click()
@@ -346,7 +361,7 @@ async function testWorkflows(browser, origin) {
     await applicant.locator('#login-form button').waitFor();
     assert.equal(await applicant.locator('#workspace-panel').isVisible(), false);
     assert.ok(!(await applicantSession.cookies()).some(cookie => cookie.name === '__Secure-academic-remember'));
-    await applicant.getByLabel('在此浏览器记住登录 30 天').check();
+    await applicant.getByRole('checkbox',{name:'在此浏览器保持登录 30 天'}).check();
     await login(applicant, username, password);
     const stored = await applicantSession.storageState();
     const remembered = stored.cookies.find(cookie => cookie.name === '__Secure-academic-remember');

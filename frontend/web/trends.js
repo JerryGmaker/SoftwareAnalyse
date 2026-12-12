@@ -25,7 +25,11 @@
   periods.setAttribute('aria-label', '热榜时间范围');
   const grid = el('div', '', 'trends-grid');
   grid.setAttribute('aria-live', 'polite');
-  const note = el('p', '', 'trends-note');
+  const note = el('details', '', 'trends-note');
+  const about = el('summary','榜单统计规则');
+  const guide = el('p');
+  about.prepend(el('span','','icon i-info'));
+  note.append(about,guide);
   header.append(title, periods);
   const buttons = [7, 30].map(value => {
     const button = el('button', '近 ' + value + ' 天');
@@ -42,7 +46,9 @@
   function list(kind, items) {
     const keyword = kind === 'keywords';
     const section = el('section');
-    section.append(el('h3', keyword ? '搜索热词' : '下载热榜'));
+    const heading = el('h3', keyword ? '搜索热词' : '下载热榜');
+    heading.prepend(el('span','', keyword ? 'icon i-flame' : 'icon i-download'));
+    section.append(heading);
     if (!items.length) {
       section.append(el('p', keyword ? '暂无达到展示门槛的学术词' : '暂无论文下载请求', 'trends-empty'));
       return section;
@@ -91,7 +97,7 @@
       if (request !== pending) return;
       vocabulary = new Set(data.vocabulary);
       grid.replaceChildren(list('downloads', data.downloads), list('keywords', data.keywords));
-      note.textContent = '下载按站内请求统计。同一网络地址每项每天计一次，学术词至少有 '
+      guide.textContent = '下载按站内请求统计。同一网络地址每项每天计一次，学术词至少有 '
         + data.minSearchClients + ' 个不同地址检索后上榜。';
       note.hidden = false;
       loadedAt = Date.now();

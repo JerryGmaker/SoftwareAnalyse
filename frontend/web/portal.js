@@ -5,8 +5,8 @@
   const hint = form.elements.q.placeholder;
   function sizeHint() {
     const width = form.elements.q.clientWidth;
-    form.elements.q.placeholder = width < 155 ? '题名、关键词' : width < 260 ? '题名、关键词、DOI'
-      : width < 415 ? '题名、关键词、DOI 或 arXiv ID' : hint;
+    form.elements.q.placeholder = width < 138 ? '关键词' : width < 215 ? '题名、关键词'
+      : width < 315 ? '题名、关键词、DOI' : width < 385 ? '题名、关键词、DOI 或 arXiv ID' : hint;
   }
   new ResizeObserver(sizeHint).observe(form.elements.q);
   sizeHint();
@@ -16,12 +16,6 @@
   const statistics = document.querySelector('#statistics');
   const detail = document.querySelector('#detail');
   const types = { PAPER: '论文', PATENT: '授权专利', PROJECT: '科研项目', AWARD: '获奖' };
-  const roles = { AUTHOR: '作者', INVENTOR: '发明人', PI: '负责人', AWARDEE: '完成人' };
-  const dates = { publication_date: '出版时间', grant_date: '授权时间', funding_year: '资助年度', award_year: '奖励年度' };
-  const identifiers = {
-    application_number: '申请号', approval_number: '批准号', award_project_number: '奖励项目编号',
-    department_number: '科学部编号', scientific_department_number: '科学部编号', source_number: '来源编号'
-  };
   const pageSizes = ['10', '20', '50', '100'];
   const advanced = document.querySelector('#advanced-search');
   const multiKeys = ['type', 'institution', 'field', 'scholar', 'venue', 'publisher', 'oa'];
@@ -154,6 +148,19 @@
   const applyChanges = document.querySelector('#apply-changes');
   let lastSelection;
   let displayedQuery;
+  const art = document.querySelector('.discovery-art');
+  const mapToggle = art.querySelector('.map-toggle');
+  function showMap(expanded) {
+    art.classList.toggle('map-expanded',expanded);
+    mapToggle.setAttribute('aria-expanded',String(expanded));
+    mapToggle.title = expanded ? '收起主题图谱' : '展开主题图谱';
+    mapToggle.setAttribute('aria-label',mapToggle.title);
+    mapToggle.firstElementChild.className = 'icon ' + (expanded ? 'i-close' : 'i-expand');
+  }
+  mapToggle.addEventListener('click',()=>showMap(!art.classList.contains('map-expanded')));
+  art.addEventListener('keydown',e=>{
+    if(e.key==='Escape') {showMap(false);mapToggle.focus()}
+  });
   moreTopics.addEventListener('click', () => {
     const show = moreTopics.getAttribute('aria-expanded') !== 'true';
     moreTopics.setAttribute('aria-expanded',String(show));
@@ -167,7 +174,7 @@
     document.querySelector('.brand').focus({preventScroll:true});
   });
   document.addEventListener('keydown',event => {
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
     if (event.key === '/' && !event.target.closest('input,select,textarea,[contenteditable]') && queryField.getClientRects().length) {
       event.preventDefault();
       queryField.focus();
@@ -221,7 +228,7 @@
       lastSelection = row ? {
         scope:before.search, id:row.dataset.workId, top:row.getBoundingClientRect().top,
         checked:new Set([...results.querySelectorAll('.choose-work:checked')].map(box => box.value)),
-        format:results.querySelector('.batch-tools select')?.value
+        format:document.querySelector('.batch-tools select')?.value
       } : null;
     }
     if (url.href !== location.href) history.pushState(null, '', url);
@@ -232,7 +239,7 @@
     }
     if (!url.searchParams.has('work')) {
       const target = url.searchParams.get('view') === 'statistics'
-        ? document.querySelector('#stats-heading') : document.querySelector('.catalog-feed');
+        ? document.querySelector('#stats-heading') : document.querySelector('.filter-strip');
       // Page changes and searches must not leave the reader at the bottom of the new list.
       if (before.searchParams.has('work') || before.searchParams.get('page') !== url.searchParams.get('page')
           || target.getBoundingClientRect().top > innerHeight * .55 || target.getBoundingClientRect().top < 0)
@@ -249,7 +256,7 @@
     const entries = results.querySelectorAll('.choose-work');
     for (const box of entries) box.checked = saved.checked.has(box.value);
     entries[0]?.dispatchEvent(new Event('change'));
-    const formatSelect = results.querySelector('.batch-tools select');
+    const formatSelect = document.querySelector('.batch-tools select');
     if (formatSelect && saved.format) formatSelect.value = saved.format;
     row.querySelector('.result-link').focus({preventScroll:true});
     if (saved.top < -row.offsetHeight || saved.top > innerHeight) row.scrollIntoView({block:'center'});
@@ -362,16 +369,18 @@
   });
 
   function snapshotControls(data) {
-    const latest = routeLink('最新目录首页', {revision:null, page:null}, 'page-link');
-    latest.title = '保留检索条件，回到最新目录的第一页';
+    const latest = routeLink('最新目录首页', {revision:null, page:null}, 'snapshot-latest');
+    latest.title = '最新目录首页 · 保留检索条件';
     const copy = el('button','page-link snapshot','复制快照链接');
     copy.type = 'button';
     const url = changedUrl({revision:data.revision, page:data.page || null});
-    copy.title = '固定目录 R' + data.revision + '，第 ' + (data.page + 1) + ' 页';
+    copy.title = '复制快照链接 · 固定目录 R' + data.revision + '，第 ' + (data.page + 1) + ' 页';
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(url.href);
-        copy.textContent = '已复制 R' + data.revision + ' 第 ' + (data.page + 1) + ' 页';
+        copy.textContent = '已复制';
+        copy.classList.add('copied');
+        setTimeout(()=>{copy.textContent='复制快照链接';copy.classList.remove('copied')},2400);
       } catch {
         const field = el('input');
         field.readOnly = true;
@@ -404,7 +413,7 @@
       updateDensity(preferred === 'compact');
       actions.append(density);
     }
-    summary.append(actions);
+    document.querySelector('.snapshot-tools').replaceChildren(actions);
   }
 
   function externalSearchButton(query) {
@@ -590,431 +599,15 @@
     }
   }
 
-  function insightIcon(name) {
-    const paths = {
-      stack:'M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5',
-      page:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4',
-      quote:'M10 6H4v6h5c0 3-2 5-5 6m16-12h-6v6h5c0 3-2 5-5 6',
-      access:'M6 11h12v10H6zM9 11V8a5 5 0 0 1 10 0M12 15v2',
-      left:'M20 12H4m7 7-7-7 7-7',
-      people:'M7 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM1 20a6 6 0 0 1 12 0M15 5a4 4 0 0 1 0 8m2 1a6 6 0 0 1 5 6',
-      source:'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 4a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
-      edit:'M4 16 16 4a3 3 0 0 1 4 4L8 20H4zM14 6l4 4M12 20h8'
-    };
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    const path = document.createElementNS(ns, 'path');
-    svg.setAttribute('viewBox','0 0 24 24');
-    svg.setAttribute('aria-hidden','true');
-    svg.setAttribute('class','insight-icon');
-    path.setAttribute('d',paths[name]);
-    svg.append(path);
-    return svg;
-  }
-
-  function shortenList(host, list, limit, label) {
-    if (list.childElementCount <= limit) return;
-    const remaining = [...list.children].slice(limit);
-    const toggle = el('button','insight-more');
-    toggle.type = 'button';
-    function expand(open) {
-      for (const row of remaining) row.hidden = !open;
-      toggle.setAttribute('aria-expanded',String(open));
-      toggle.textContent = open ? '收起列表' : '查看全部 ' + format.format(list.childElementCount) + ' ' + label;
-    }
-    expand(false);
-    toggle.addEventListener('click', () => expand(toggle.getAttribute('aria-expanded') !== 'true'));
-    host.append(toggle);
-  }
-
-  const shareFormat = new Intl.NumberFormat('zh-CN',{style:'percent', maximumFractionDigits:1});
-  function share(count, total) {
-    if (!total) return '—';
-    if (count > 0 && count / total < .001) return '<0.1%';
-    return shareFormat.format(count / total);
-  }
-
-  function statSection(title, note, className = '') {
-    const box = el('section', 'stat-section ' + className);
-    box.append(el('h3', '', title));
-    if (note) box.append(el('p','stat-note',note));
-    return box;
-  }
-
-  function statYears(rows) {
-    const dated = rows.filter(row => row.year != null);
-    const unknown = rows.find(row => row.year == null);
-    const note = [dated.length && '选择年份查看对应成果',unknown && '年份未知 ' + format.format(unknown.count) + ' 项'].filter(Boolean);
-    const box = statSection('成果年份',note.join(' · '),'stat-years');
-    if (!dated.length) return box;
-    const bars = el('div', 'year-chart');
-    const peak = Math.max(1, ...dated.map(item => item.count));
-    const columnWidth = Math.max(36, format.format(peak).length * 8 + 8);
-    bars.style.setProperty('--year-label', columnWidth + 'px');
-    const range = el('select', 'year-range-picker');
-    range.setAttribute('aria-label','选择图表年份范围');
-    let size = 0;
-    let selectedOffset = 0;
-    function update() {
-      bars.replaceChildren();
-      const end = dated.length - range.selectedIndex * size;
-      for (const row of dated.slice(Math.max(0,end - size),end)) {
-        const text = format.format(row.count);
-        const link = routeLink('', {view:null, page:null, from:row.year, to:row.year}, 'year-column');
-        link.setAttribute('aria-label', '查看 ' + row.year + ' 年的 ' + text + ' 项成果');
-        const fill = el('i');
-        fill.style.height = (row.count / peak * 100) + '%';
-        fill.append(el('strong', '', text));
-        link.append(fill,el('span','',row.year));
-        bars.append(link);
-      }
-    }
-    // Keep the selected period in view when the chart changes width.
-    function groupYears(nextSize) {
-      if (nextSize === size) return;
-      size = nextSize;
-      range.replaceChildren();
-      for (let end = dated.length; end > 0; end -= size) {
-        const first = dated[Math.max(0,end - size)].year;
-        const last = dated[end - 1].year;
-        range.add(new Option(first === last ? String(first) : first + ' – ' + last));
-      }
-      range.hidden = range.length <= 1;
-      range.selectedIndex = Math.floor(selectedOffset / size);
-      update();
-    }
-    range.addEventListener('change', () => {
-      selectedOffset = range.selectedIndex === 0 ? 0 : Math.min(dated.length,(range.selectedIndex + 1) * size) - 1;
-      update();
-    });
-    box.querySelector('h3').append(range);
-    box.append(bars);
-    groupYears(10);
-    if ('ResizeObserver' in window) {
-      const observer = new ResizeObserver(([entry]) => {
-        if (!bars.isConnected) return observer.disconnect();
-        if (entry.contentRect.width) groupYears(Math.max(1,Math.min(10,Math.floor(entry.contentRect.width / columnWidth))));
-      });
-      observer.observe(bars);
-    }
-    return box;
-  }
-
-  function statTypes(rows, total) {
-    const box = statSection('成果类型','选择类型查看对应成果','stat-types');
-    const ring = el('div','type-ring');
-    if (format.format(total).length >= 7) ring.classList.add('wide-total');
-    const center = el('div');
-    center.append(el('strong','',format.format(total)),el('span','','成果总数'));
-    ring.append(center);
-    const legend = el('ul','type-key');
-    const palette = {PAPER:'#2459d3',PATENT:'#15a698',PROJECT:'#8962d9',AWARD:'#de8a32'};
-    const segments = [];
-    let offset = 0;
-    for (const row of [...rows].sort((a,b) => b.count - a.count)) {
-      const color = palette[row.type] || '#7d8ba4';
-      const start = offset / total * 100;
-      offset += row.count;
-      segments.push(color + ' ' + start + '% ' + (offset / total * 100) + '%');
-      const entry = el('li');
-      const link = routeLink(types[row.type] || row.type, {view:null,page:null,type:row.type});
-      link.style.setProperty('--type-color',color);
-      entry.append(link,el('strong','',format.format(row.count)),el('span','',share(row.count,total)));
-      legend.append(entry);
-    }
-    ring.style.background = 'conic-gradient(' + segments.join(',') + ',#edf1f8 ' + (offset / total * 100) + '%)';
-    const chart = el('div','type-chart');
-    chart.append(ring,legend);
-    box.append(chart);
-    return box;
-  }
-
-  function statRows(box, rows, label, limit = 8) {
-    const list = el('ul','stat-list migration-bars');
-    const peak = Math.max(1, ...rows.map(row => row.count));
-    for (const row of rows) {
-      const item = el('li');
-      const text = label(row);
-      const meter = el('meter');
-      meter.max = Math.max(1, row.base ?? peak);
-      meter.value = row.count;
-      meter.setAttribute('aria-label',text);
-      const value = row.base == null ? format.format(row.count)
-        : format.format(row.count) + ' / ' + format.format(row.base);
-      item.append(row.sourceUrl ? externalLink(text,row.sourceUrl) : el('span','',text),
-        meter,el('strong','',value));
-      list.append(item);
-    }
-    box.append(list);
-    shortenList(box,list,limit,'项');
-    return box;
-  }
-
-  function hotspotCharts(data) {
-    const section = el('details','stat-section stat-hotspots');
-    section.open = data.dataset !== 'demo';
-    section.append(el('summary','','词项热点与年度变化'));
-    const panels = el('div','stat-panels');
-    const counts = statSection('词项热点','标题或摘要可分析成果 ' + format.format(data.hotspotDenominator) + ' 项');
-    const trend = statSection('热点年度变化','每年含此词项的成果数 / 该年可分析成果数');
-    const topic = el('select');
-    topic.setAttribute('aria-label','选择趋势词项');
-    for (const row of data.hotspots) topic.add(new Option(row.term,row.term));
-    const graph = el('div','hotspot-trend');
-    function update() {
-      const points = new Map((data.hotspotTrend || []).filter(row => row.term === topic.value).map(row => [row.year,row.count]));
-      const rows = (data.hotspotBuckets || []).map(row => ({
-        year:row.year, count:points.get(row.year) || 0, base:row.denominator
-      }));
-      graph.replaceChildren();
-      statRows(graph,rows,row => row.year ?? '年份未知',10);
-    }
-    topic.addEventListener('change',update);
-    update();
-    trend.querySelector('h3').append(topic);
-    trend.append(graph);
-    panels.append(statRows(counts,data.hotspots,row => row.term,10),trend);
-    section.append(panels);
-    return section;
-  }
-
-  function renderStats(data) {
-    const grid = el('div','stat-grid');
-    if (data.metrics) {
-      const {total,papers,citationKnown,openPapers} = data.metrics;
-      for (const [icon,label,value,sub] of [
-        ['stack','成果总数',total,data.types?.length ? '共 ' + data.types.length + ' 种成果类型' : '当前检索范围'],
-        ['page','论文',papers,total ? '占全部成果 ' + share(papers,total) : ''],
-        ['quote','已知引用数的论文',citationKnown,papers ? '占论文 ' + share(citationKnown,papers) : ''],
-        ['access','开放获取论文',openPapers,papers ? '占论文 ' + share(openPapers,papers) : '']
-      ]) {
-        const card = el('div','stat-card');
-        card.append(insightIcon(icon),el('span','',label),el('strong','',format.format(value)),el('small','',sub));
-        grid.append(card);
-      }
-    }
-    statistics.replaceChildren(grid);
-    if (data.metrics?.total === 0) {
-      statistics.append(notice('暂无可统计的成果', '当前目录版本和筛选条件下没有已发布成果。'));
-      return;
-    }
-    const panels = el('div','stat-panels');
-    if (data.years?.length) panels.append(statYears(data.years));
-    if (data.types?.length && data.metrics?.total) panels.append(statTypes(data.types,data.metrics.total));
-    if (data.fields?.length) panels.append(statRows(statSection('研究领域','一项成果可涉及多个领域，最多显示 50 项'),data.fields,row => row.name));
-    if (data.institutions?.length) panels.append(statRows(statSection('参与机构','一项成果可计入多家机构，最多显示 100 家'),data.institutions,row => row.name));
-    if (data.citations?.length) panels.append(statRows(statSection('按来源统计的引用次数','各来源独立统计'),
-      data.citations,row => row.source + '（覆盖 ' + format.format(row.covered) + ' 篇）'));
-    const coverage = data.coverage;
-    if (coverage?.total) {
-      const rows = [
-        {label:'提供摘要', count:coverage.abstractAvailable},
-        {label:'已分类', count:coverage.total - coverage.unclassified},
-        {label:'已匹配机构', count:coverage.total - coverage.institutionUnmatched}
-      ].filter(row => Number.isFinite(row.count)).map(row => ({...row,base:coverage.total}));
-      if (rows.length) panels.append(statRows(statSection('资料覆盖情况','有对应资料的成果数 / 成果总数'),rows,row => row.label));
-    }
-    if (data.paperThemes?.length && data.metrics?.papers > 0 && data.dataset === 'real') {
-      const processed = format.format(coverage?.papersEnriched ?? 0);
-      const section = statSection('论文主题分布','已处理 ' + processed + ' / ' + format.format(data.metrics.papers) + ' 篇论文。同一篇可计入多个主题。');
-      panels.append(statRows(section,data.paperThemes,row => row.name));
-    }
-    if (panels.childElementCount) statistics.append(panels);
-    if (data.statisticsStatus) {
-      const pending = ['PROCESSING', 'BUSY'].includes(data.statisticsStatus);
-      const status = notice(pending ? (data.metrics ? '正在计算详细统计' : '正在计算统计概览') : '统计暂未完成',
-        pending ? data.notes || '正在按当前筛选和目录版本计算统计。' : '可以重新读取该版本的统计。');
-      status.setAttribute('role', 'status');
-      if (pending) {
-        const elapsed = el('p','result-meta','每 3 秒自动更新，最长等待 6 分钟。');
-        elapsed.dataset.wait = '';
-        elapsed.setAttribute('aria-live','off');
-        const pause = el('button','page-link','暂停自动更新');
-        pause.type = 'button';
-        pause.addEventListener('click', () => {
-          activeRequest.abort();
-          renderStats({...data,statisticsStatus:'PAUSED'});
-        });
-        status.append(elapsed,pause);
-      } else {
-        const retry = el('button', 'page-link', '重试统计');
-        if (data.statisticsStatus === 'PAUSED') {
-          status.querySelector('h3').textContent = '已暂停自动更新';
-          retry.textContent = '继续读取';
-        }
-        retry.type = 'button';
-        retry.addEventListener('click', render);
-        status.append(retry);
-      }
-      statistics.append(status);
-    }
-    if (data.hotspots?.length) statistics.append(hotspotCharts(data));
-  }
-
-  const detailLabels = {
-    volume: '卷', issue: '期', articleNumber: '文章编号', pageOrArticleNumber: '页码或文章编号',
-    publisher: '出版机构', jurisdiction: '司法辖区', grantEvidence: '授权依据', applicationDate: '申请日',
-    publicationNumber: '公开号', grantPublicationNumber: '授权公告号', applicants: '申请人',
-    patentees: '权利人', patentHoldersRaw: '公布的权利人', ipc: 'IPC 分类', legalStatus: '权利状态',
-    legalStatusCheckedAt: '权利状态核验日', projectCategory: '项目类别', fundingAgency: '资助机构',
-    startDate: '计划开始日', endDate: '计划结束日', hostInstitutionName: '依托单位', hostInstitution: '公布依托单位',
-    awardName: '奖项名称', awardLevel: '奖级', level: '奖励等级', category: '奖励类别', awardingBody: '授奖机构', nominator: '提名者',
-    awardeeInstitutions: '公布完成单位', completionUnitsRaw: '公布完成单位（原文）', nominators: '提名者', notice: '资料说明'
-  };
-
-  function renderDetail(work) {
-    const header = el('header', 'detail-header');
-    const badge = el('span', 'result-type', types[work.type] || '成果');
-    badge.dataset.type = work.type;
-    const heading = el('h1', 'detail-title', work.title);
-    heading.tabIndex = -1;
-    const flags = el('div','detail-flags');
-    flags.append(badge);
-    if (work.lifecycleState === 'RETRACTED') flags.append(el('span','withdrawn','已撤回'));
-    else if (work.oaStatus === 'OPEN') flags.append(el('span','is-open','开放获取'));
-    if (work.citationCount != null) flags.append(el('span','cited','被引 ' + format.format(work.citationCount) + ' 次'));
-    flags.append(el('span','detail-version',(work.simulated ? '演示数据' : '真实数据') + ' · 目录 R' + work.revision));
-    header.append(flags, heading);
-    const actions = el('div', 'detail-actions');
-    const back = routeLink('返回检索结果', { work: null, view: null }, 'page-link');
-    back.prepend(insightIcon('left'));
-    actions.append(back);
-    const main = el('article','detail-main');
-    const side = el('aside','detail-side');
-    const maintain = el('div','detail-maintain');
-    maintain.append(directoryLink('反馈成果资料',{view:'feedback',kind:'WORK',id:work.id}));
-    for (const [kind, label] of [['OUTCOME', '认领本人贡献'], ['CORRECTION', '申请题录纠错']]) {
-      const link = el('a', 'page-link', label);
-      link.href = 'account.html?' + new URLSearchParams({ kind, work: work.id, dataset: work.simulated ? 'demo' : 'real' });
-      maintain.append(link);
-    }
-    detail.replaceChildren(actions, main, side);
-    main.append(header);
-    const facts = el('dl', 'detail-facts');
-    function fact(label, raw) {
-      const value = Array.isArray(raw) ? raw.join('、') : raw;
-      if (value == null || value === '' || typeof value === 'object' && !(value instanceof Node)) return;
-      const dd = el('dd');
-      dd.append(value instanceof Node ? value : String(value));
-      facts.append(el('dt', '', label), dd);
-    }
-    fact(dates[work.dateKind] || '日期', work.dateValue || work.year || '未提供');
-    fact('载体', work.venue);
-    fact(identifiers[work.identifierType] || '编号', work.identifier);
-    fact('主管机构', work.authority);
-    if (work.doi) fact('DOI', externalLink(work.doi, 'https://doi.org/' + work.doi.split('/').map(encodeURIComponent).join('/')));
-    const fields = work.details || {};
-    if (fields.pages) fact('页码', fields.pages);
-    else { fact('起始页', fields.firstPage); fact('结束页', fields.lastPage); }
-    for (const [key, label] of Object.entries(detailLabels)) fact(label, fields[key]);
-    fact('获奖对象类型', ({ PERSON: '个人', ORGANIZATION: '机构' })[fields.recipientType] || fields.recipientType);
-    if (work.type === 'PAPER') {
-      if (work.ccfJournal) fact('CCF 软件工程期刊', externalLink(`${work.ccfJournal.tier} 类`, work.ccfJournal.sourceUrl));
-      for (const item of work.journalRankings || []) {
-        const tier = item.scheme === 'JCR' ? item.tier : item.tier + ' 区';
-        fact(item.scheme === 'JCR' ? 'JCR 分区' : '中科院分区',
-          externalLink([tier,item.subject,item.editionYear + ' 年',item.sourceName].join(' · '),item.sourceUrl));
-      }
-      fact('被引次数', work.citationCount == null ? '未知' : format.format(work.citationCount));
-      fact('引用数据来源', work.citationSource);
-      fact('开放获取', ({ OPEN: '已知开放', NOT_FOUND: '未发现', UNKNOWN: '未知' })[work.oaStatus] || '未知');
-      const access = work.paperAccess || {};
-      const resources = el('div','detail-resources');
-      for (const [key, label] of [['publisherUrl', '出版页'], ['oaLandingPage', '开放获取页'], ['oaPdfUrl', '开放全文']]) {
-        if (access[key]) resources.append(externalLink(label, access[key]));
-      }
-      if (resources.hasChildNodes()) fact('原文链接',resources);
-    }
-    fact('研究领域', work.fields?.map(field => field.fieldName + (field.fieldSource === 'OPENALEX' ? '（OpenAlex）' :
-      field.fieldSource === 'TEXT_RULE' ? '（题录规则推断）' : '')));
-    fact('参与机构', work.institutions?.map(item => item.name));
-    if (work.sourceInstitutions?.length) {
-      const sources = document.createDocumentFragment();
-      work.sourceInstitutions.forEach((item, index) => {
-        if (index) sources.append('、');
-        sources.append(externalLink(item.name, item.sourceUrl));
-      });
-      fact('来源匹配机构', sources);
-    }
-    fact('研究主题', work.paperThemes);
-    if (work.lifecycleState === 'RETRACTED') fact('成果状态', '已撤回');
-    function section(title, body, target = main, icon) {
-      const box = el('section', 'detail-section');
-      const name = el('h3', '', title);
-      if (icon) name.prepend(insightIcon(icon));
-      box.append(name, body);
-      target.append(box);
-      return box;
-    }
-    section('题录信息', facts, side, 'page');
-    if (work.abstractText) section('摘要', el('p', 'detail-abstract', work.abstractText));
-    if (work.type === 'PAPER') {
-      const access = work.paperAccess || {};
-      const references = access.references || [];
-      const body = el('div');
-      const status = {
-        UNKNOWN: '来源未提供参考文献清单。',
-        KNOWN_EMPTY: '来源提供的清单为空。',
-        PARTIAL: `已收录 ${references.length} 条，来源报告 ${access.referenceTotal} 条。`,
-        AVAILABLE: `共 ${references.length} 条。`
-      };
-      const referenceMeta = el('p', 'result-meta', status[access.referencesState] || status.UNKNOWN);
-      if (access.referencesEvidenceUrl) referenceMeta.append(' ', externalLink(access.referencesSource || '参考文献来源', access.referencesEvidenceUrl));
-      body.append(referenceMeta);
-      if (references.length) {
-        const list = el('ol');
-        for (const reference of references) {
-          const entry = el('li');
-          const label = reference.title || reference.local?.title || reference.doi || reference.openAlexId || reference.citation;
-          if (reference.local) entry.append(routeLink(label, { work: reference.local.id, revision: work.revision, page: null }));
-          else if (reference.publisherUrl || reference.sourceUrl) entry.append(externalLink(label, reference.publisherUrl || reference.sourceUrl));
-          else entry.textContent = label;
-          if (reference.citation && reference.citation !== label) entry.append(' · ' + reference.citation);
-          list.append(entry);
-        }
-        body.append(list);
-        shortenList(body,list,5,'条参考文献');
-      }
-      section('参考文献', body);
-    }
-    if (work.contributors?.length) {
-      const people = el('div','detail-people');
-      const list = el('ol','detail-people-list');
-      list.setAttribute('aria-label','贡献者');
-      for (const person of work.contributors) {
-        const item = el('li');
-        if (person.scholarId) {
-          item.append(directoryLink(person.name + '（' + person.scholarId + '）', {
-            view:'scholar', revision:work.revision, id:person.scholarId, dataset:work.simulated ? 'demo' : 'real'
-          }));
-        } else item.append(el('span','person-name', person.name || '未署名'));
-        if (person.role) item.append(el('span','person-role',roles[person.role] || person.role));
-        if (person.institutionName) item.append(el('span','person-place',person.institutionName));
-        list.append(item);
-      }
-      people.append(insightIcon('people'), list);
-      shortenList(people,list,4,'名贡献者');
-      header.append(people);
-    }
-    if (work.sources?.length) {
-      const list = el('ul');
-      for (const source of work.sources) {
-        const item = el('li');
-        item.append(externalLink(source.sourceName || '来源记录', source.sourceUrl));
-        if (source.sourceKey) item.append(el('span','source-id',source.sourceKey));
-        list.append(item);
-      }
-      shortenList(section('数据来源',list,side,'source'),list,4,'条来源');
-    }
-    section('资料维护',maintain,side,'edit');
-    heading.focus({ preventScroll: true });
-    if (detail.getBoundingClientRect().top < 0) detail.scrollIntoView({ block: 'start' });
-  }
+  const {renderStats, renderDetail} = window.AcademicInsights.create({
+    statistics, detail, el, types, format, routeLink, externalLink, directoryLink, notice, render
+  });
 
   function syncNavigation(view) {
     const scope = new URLSearchParams(location.search).get('dataset') === 'demo' ? '?dataset=demo' : '';
     document.querySelector('.brand').href = './' + scope;
     document.querySelector('[data-directory]').href = 'directory.html' + scope;
+    document.querySelector('[data-network]').href = 'directory.html?view=network' + (scope ? '&dataset=demo' : '');
     for (const section of document.querySelectorAll('[data-section]')) section.hidden = section.dataset.section !== view;
     for (const link of document.querySelectorAll('[data-view]')) {
       const target = link.dataset.view;
@@ -1042,6 +635,11 @@
         sort: 'year', field: null, work: null, view: null, page: null, revision: null });
     }
     clearTopic.hidden = !topic;
+    for (const node of art.querySelectorAll('[data-map-topic]')) {
+      node.href = topicLinks.find(link => link.dataset.topic === node.dataset.mapTopic).href;
+      if(node.dataset.mapTopic === topic) node.setAttribute('aria-current','true');
+      else node.removeAttribute('aria-current');
+    }
     clearTopic.href = changedUrl({ topic: null, work: null, page: null, revision: null });
     document.querySelector('[data-topic-hint]').hidden = !topic;
   }
@@ -1097,6 +695,10 @@
   }
 
   async function render() {
+    document.querySelector('#view-actions .batch-tools')?.remove();
+    showMap(false);
+    document.querySelector('dialog.quick-reader[open]')?.close();
+    document.querySelector('.snapshot-tools').replaceChildren();
     displayedQuery = location.search;
     activeRequest?.abort();
     const request = new AbortController();
@@ -1184,34 +786,8 @@
         resumeList();
       }
       else if (view === 'statistics') {
-        renderStats(data);
         params.set('revision', data.revision);
-        target.removeAttribute('aria-busy');
-        const started = Date.now();
-        const deadline = started + 360000;
-        let current = data;
-        while (['PROCESSING', 'BUSY'].includes(current.statisticsStatus)) {
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          if (request.signal.aborted) return;
-          const elapsed = statistics.querySelector('[data-wait]');
-          if (elapsed) elapsed.textContent = '已等待 ' + Math.round((Date.now() - started) / 1000) + ' 秒，每 3 秒自动更新，最长等待 6 分钟。';
-          if (Date.now() >= deadline) {
-            renderStats({ ...current, statisticsStatus: 'DELAYED' });
-            break;
-          }
-          try {
-            const update = await readCatalog(endpoint, params, request.signal);
-            if (request.signal.aborted) return;
-            if (update.statisticsStatus !== current.statisticsStatus || Boolean(update.metrics) !== Boolean(current.metrics)
-                || Boolean(update.coverage) !== Boolean(current.coverage)) renderStats(update);
-            current = update;
-          } catch (error) {
-            if (request.signal.aborted) return;
-            if (error.status === 410) throw error;
-            renderStats({ ...current, statisticsStatus: 'DELAYED' });
-            break;
-          }
-        }
+        await renderStats(data, () => readCatalog(endpoint, params, request.signal), request);
       }
       else {
         renderDetail(data);

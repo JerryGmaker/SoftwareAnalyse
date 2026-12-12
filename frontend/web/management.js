@@ -3,31 +3,35 @@ import {listView, open, post, json, reasonField} from './admin-list.js';
 import {mountGovernance, mountAuthorization} from './admin-governance.js';
 import {mountInstitutions, mountMatches} from './admin-directory.js';
 
-export function mountAdmin(host, view, navigateClaim) {
+export function mountAdmin(host, view, navigateClaim, subview) {
   host.classList.add('migration-tools', 'admin-tools');
   const area = node('div');
   const tabs = [
-    ['总览与待办', panel => overview(panel,view,navigateClaim)],
-    ['成果治理', panel => mountGovernance(panel,view)],
-    ['机构与学科', panel => mountInstitutions(panel,view)],
-    ['人物与机构消歧', panel => mountMatches(panel,view)],
-    ['授权治理', panel => mountAuthorization(panel,view)],
-    ['统计任务与版本', panel => statistics(panel,view)],
-    ['导入与审计', panel => history(panel,view)]
+    ['overview','总览与待办', panel => overview(panel,view,navigateClaim)],
+    ['works','成果治理', panel => mountGovernance(panel,view,location.hash === '#admin/conflicts')],
+    ['institutions','机构与学科', panel => mountInstitutions(panel,view)],
+    ['matches','人物与机构消歧', panel => mountMatches(panel,view)],
+    ['authorization','授权治理', panel => mountAuthorization(panel,view)],
+    ['statistics','统计任务与版本', panel => statistics(panel,view)],
+    ['imports','导入与审计', panel => history(panel,view)]
   ];
   function select(index) {
     const panel = node('section',null,'migration-stack');
     area.replaceChildren(panel);
     for (const [position,button] of buttons.entries()) button.setAttribute('aria-pressed',String(index === position));
-    open(view,() => tabs[index][1](panel))();
+    open(view,() => tabs[index][2](panel))();
   }
-  const buttons = tabs.map(([title],index) => button(title,() => select(index)));
+  const buttons = tabs.map(([key,title],index) => button(title,() => {
+    window.history.replaceState(null,'',index ? '#admin/' + key : '#admin');
+    select(index);
+  }));
   const tabsBar = controls(...buttons);
   tabsBar.classList.add('admin-switch');
   tabsBar.setAttribute('role','group');
   tabsBar.setAttribute('aria-label','治理功能');
   host.append(tabsBar,area);
-  select(0);
+  const initial = subview === 'conflicts' ? 'works' : subview;
+  select(Math.max(0,tabs.findIndex(([key]) => key === initial)));
 }
 
 async function overview(host, view, navigateClaim) {

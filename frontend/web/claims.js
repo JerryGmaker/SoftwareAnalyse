@@ -4,6 +4,7 @@ import { mountMyQuota } from './openalex-quota.js';
 import { mountAdmin } from './management.js';
 import { mountFeedback } from './feedback.js';
 import { mountProfile, mountOutcomes, deskIcon, deskEmpty, loadOverview } from './personal.js';
+import { node, disclosure, button as actionButton } from './ui.js';
 
 const kinds = { IDENTITY:'科研人员身份认证', PORTAL:'认领学者门户', OUTCOME:'认领本人贡献', REVOKE:'撤销本人贡献', ...specialTypes };
 const states = { DRAFT:'草稿', PENDING_REVIEW:'待审核', UNDER_REVIEW:'审核中', NEED_MORE_INFO:'待补充', APPROVED:'已通过', REJECTED:'已驳回', WITHDRAWN:'已撤回', NO_DATA:'暂无数据' };
@@ -12,16 +13,9 @@ const roleNames = { AUTHOR:'作者', INVENTOR:'发明人', PI:'项目负责人',
 const decisions = { APPROVE:'通过', NEED_MORE_INFO:'要求补充', REJECT:'驳回', NO_DATA:'暂无数据' };
 const pageSize = 15;
 
-function node(tag, value, css) {
-  const item = document.createElement(tag);
-  if (value != null) item.textContent = value;
-  if (css) item.className = css;
-  return item;
-}
 function button(title, run, primary = false) {
-  const item = node('button', title, primary ? 'primary-button' : 'secondary-button');
-  item.type = 'button';
-  item.addEventListener('click', run);
+  const item = actionButton(title, run);
+  if (primary) item.className = 'primary-button';
   return item;
 }
 function field(title, input) {
@@ -49,12 +43,6 @@ function statusTag(state) {
 function date(value) {
   return value == null ? '' : new Date(value).toLocaleString('zh-CN', {hour12:false});
 }
-function disclosure(title, content) {
-  const item = node('details');
-  item.append(node('summary', title), content);
-  return item;
-}
-
 const labels = {
   name:'名称', englishName:'英文名称', country:'国家或地区', website:'官网', emailDomain:'邮箱域名', rorId:'ROR',
   id:'编号', institutionId:'机构编号', institutionName:'所属机构', orcid:'ORCID', bio:'简介', sourceUrl:'来源网址',
@@ -116,7 +104,7 @@ export function workspaceTools(user) {
 }
 
 // Each view owns its request signal. Leaving it or logging out retires late responses.
-export function mountWorkspace(container, {user, request, refreshUser, route, onHome}) {
+export function mountWorkspace(container, {user, request, refreshUser, route, subview, onHome}) {
   let current, page = 0, stateFilter = 'PENDING_REVIEW', kindFilter = '', closed = false;
   function begin() {
     current?.abort();
@@ -131,7 +119,10 @@ export function mountWorkspace(container, {user, request, refreshUser, route, on
     return { body, message, signal, api:(path, opts = {}) => request(path, { ...opts, signal }) };
   }
   function error(view, err) {
-    if (!view.signal.aborted) view.message.textContent = err.message;
+    if (!view.signal.aborted) {
+      view.message.dataset.error = 'true';
+      view.message.textContent = err.message;
+    }
   }
   function backButton() {
     const back = button('返回列表', route === 'workspace' ? () => list(true) : onHome);
@@ -229,8 +220,8 @@ export function mountWorkspace(container, {user, request, refreshUser, route, on
       if (page > 0 && !data.items.length) { page = 0; return list(false, notice); }
       v.message.textContent = notice;
       if (!data.items.length) {
-        v.body.append(admin ? deskEmpty('当前没有符合条件的申请','可切换审核状态或申请类型，查看其他记录。')
-          : deskEmpty('还没有申请', user.role === 'USER' ? '点击“新建申请”办理科研人员身份认证或登记机构。' : '点击“新建申请”办理成果认领、补录或题录纠错。'));
+        v.body.append(admin ? deskEmpty('没有符合条件的申请','切换审核状态或申请类型，查看其他记录。')
+          : deskEmpty('还没有申请', user.role === 'USER' ? '可新建科研人员身份认证或机构登记申请。' : '可新建成果认领、补录或题录纠错申请。'));
         return;
       }
       const rows = node('div', null, 'claim-list');
@@ -239,7 +230,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, on
         row.className = 'claim-row';
         const text = node('span', null, 'claim-row-main');
         text.append(node('strong', c.targetLabel || kinds[c.kind]), node('small', [kinds[c.kind], c.applicantName, date(c.updatedAt)].filter(Boolean).join(' · ')));
-        row.append(text, statusTag(c.state));
+        row.append(text, statusTag(c.state), deskIcon('next'));
         rows.append(row);
       }
       const paging = node('div',null,'desk-pagination');
@@ -457,7 +448,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, on
   if (Object.hasOwn(tools, route)) {
     const mount = {
       profile:mountProfile, outcomes:mountOutcomes, feedback:mountFeedback,
-      admin:(host,view) => mountAdmin(host,view,detail),
+      admin:(host,view) => mountAdmin(host,view,detail,subview),
       quota:(host,view) => mountMyQuota(host,view.api,view.signal)
     };
     if (route === 'crawl') {
