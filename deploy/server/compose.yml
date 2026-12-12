@@ -28,6 +28,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Missing server secret}
       DB_POOL_SIZE: "8"
       SERVER_ADDRESS: 0.0.0.0
+      APP_TRENDS_TRUSTED_PROXY: "gateway"
       MANAGEMENT_ADDRESS: 0.0.0.0
       CRAWL_WORKER_ENABLED: "true"
       CRAWL_POLL_MS: "2000"

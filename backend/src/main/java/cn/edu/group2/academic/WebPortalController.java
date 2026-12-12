@@ -9,6 +9,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class WebPortalController {
+    @GetMapping("/")
+    public ResponseEntity<Void> home(HttpServletRequest request) {
+        String query = request.getQueryString();
+        return ResponseEntity.status(HttpStatus.FOUND)
+            .location(URI.create("/api/web/" + (query == null ? "" : "?" + query))).build();
+    }
+
     @GetMapping({"/api/web", "/api/web/"})
     public ResponseEntity<Void> index(HttpServletRequest request) {
         String query = request.getQueryString();

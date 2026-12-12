@@ -94,6 +94,74 @@ class AdvancedSearchIntegrationTest {
         parameters.put("q",List.of(scope+" 变异测试"));
         assertFalse(search(parameters).has("searchGlossaryVariants"));
     }
+    @Test void authorNameUsesThePublishedBylineAndHonoursAffiliationScope() throws Exception {
+        var parameters=fixedParameters();
+        parameters.put("author",List.of("独立丙"));
+        parameters.put("institution",List.of(variables.get("IA")));
+        assertEquals(List.of("P4"),names(search(parameters)));
+        parameters.put("institutionScope",List.of("any_contribution"));
+        assertEquals(Set.of("P2","P4"),Set.copyOf(names(search(parameters))));
+        assertEquals(2,ok("GET","/api/statistics?"+query(parameters),null,null).at("/metrics/total").asInt());
+        parameters.put("author",List.of("%"));
+        assertEquals(0,search(parameters).path("total").asInt());
+        parameters.put("author",List.of("独立丙","同名人物"));
+        assertEquals(400,request("GET","/api/works?"+query(parameters),null,null).statusCode());
+    }
+    @Test void resultMetadataReportsTheLastPermittedZeroBasedPage() throws Exception {
+        var parameters=fixedParameters();
+        parameters.put("size",List.of("10"));
+        parameters.put("page",List.of("1000"));
+        assertEquals(1000,search(parameters).path("maxPage").asInt());
+        parameters.put("page",List.of("1001"));
+        var rejected=request("GET","/api/works?"+query(parameters),null,null);
+        assertEquals(400,rejected.statusCode());
+        assertTrue(rejected.body().contains("1001"));
+        parameters.put("page",List.of("0"));
+        parameters.put("size",List.of("50"));
+        assertEquals(200,search(parameters).path("maxPage").asInt());
+    }
+    @Test void authorizedEditionsFilterByFullVenueAndStayPinnedToThePublicationRevision() throws Exception {
+        var parameters=fixedParameters();
+        parameters.put("jcr",List.of("Q5"));
+        assertEquals(400,request("GET","/api/works?"+query(parameters),null,null).statusCode());
+        var fixture=Map.of("venue",variables.get("venueA").toUpperCase(Locale.ROOT),"subject","测试学科","tier","Q1");
+        var body=new LinkedHashMap<String,Object>();
+        body.put("baseRevision",release());body.put("editionYear",2025);
+        body.put("sourceName","合成名录，仅在测试中使用");body.put("sourceUrl","https://example.org/fixture");
+        body.put("entries",List.of(fixture));body.put("publishAuthorized",false);
+        String path="/api/admin/journal-rankings/";
+        assertEquals(401,request("PUT",path+"JCR",body,null).statusCode());
+        assertEquals(400,request("PUT",path+"JCR",body,adminToken).statusCode());
+        body.put("publishAuthorized",true);
+        body.put("entries",List.of(fixture,fixture));
+        assertEquals(400,request("PUT",path+"JCR",body,adminToken).statusCode());
+        body.put("entries",List.of(fixture));
+        long jcr=ok("PUT",path+"JCR",body,adminToken).path("revision").asLong();
+        assertEquals(409,request("PUT",path+"JCR",body,adminToken).statusCode());
+        body.put("baseRevision",jcr);
+        body.put("entries",List.of(Map.of("venue",variables.get("venueA"),"subject","测试学科","tier","2")));
+        long both=ok("PUT",path+"CAS",body,adminToken).path("revision").asLong();
+        parameters.put("jcr",List.of("Q1"));
+        assertEquals(0,search(parameters).path("total").asInt());
+        parameters.put("revision",List.of(String.valueOf(jcr)));
+        assertEquals(List.of("P1"),names(search(parameters)));
+        parameters.put("cas",List.of("2"));
+        assertEquals(0,search(parameters).path("total").asInt());
+        parameters.put("revision",List.of(String.valueOf(both)));
+        assertEquals(List.of("P1"),names(search(parameters)));
+        var detail=ok("GET","/api/works/"+ids.get("P1")+"?revision="+both,null,null);
+        assertEquals(2,detail.path("journalRankings").size());
+        var options=ok("GET","/api/reference?dataset=demo&revision="+both,null,null);
+        assertEquals(2,options.path("journalRankings").size());
+        body.put("baseRevision",both);body.put("entries",List.of());
+        assertEquals(400,request("PUT",path+"JCR",body,adminToken).statusCode());
+        assertEquals(both,release());
+        body.put("withdraw",true);
+        long removed=ok("PUT",path+"JCR",body,adminToken).path("revision").asLong();
+        assertEquals(List.of("P1"),names(search(parameters)));
+        parameters.put("revision",List.of(String.valueOf(removed)));
+        assertEquals(0,search(parameters).path("total").asInt());
+    }
     @Test void multilingualVariantsGoThroughTheCatalogFiltersAndRemainStableAcrossPages() throws Exception {
         var parameters=fixedParameters();
         parameters.put("q",List.of("нейронная сеть"));

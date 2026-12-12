@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 final class SearchExpansion {
-    static final String VERSION="zh-en-v1";
+    static final String VERSION="zh-en-v2";
     static final int MAX_ALTERNATIVES=4;
     static final int MAX_VARIANT_LENGTH=160;
     private static final Pattern SEPARATORS=Pattern.compile("[\\s\\p{Pd}]+");
@@ -38,6 +38,7 @@ final class SearchExpansion {
     static List<Alternative> alternatives(String query,List<String> original,List<String> additional) {
         if(original.isEmpty()) return List.of();
         var candidates=new ArrayList<>(additional);
+        candidates.addAll(questionTerms(query));
         candidates.addAll(glossaryRewrites(query));
         return selectAlternatives(original,candidates,false);
     }
@@ -106,6 +107,22 @@ final class SearchExpansion {
     private static final Set<String> QUESTION_WORDS=Set.of("how","what","why","which","when","can","could","does","should","would","improve","compare","effects","methods");
     // The first two entries are the Chinese and English equivalents. Later entries are related suggestions.
     private static final List<List<String>> TERMS=List.of(
+        List.of("人工智能","artificial intelligence","AI"),
+        List.of("机器学习","machine learning","ML"),
+        List.of("深度学习","deep learning"),
+        List.of("神经网络","neural network","neural networks"),
+        List.of("计算机视觉","computer vision"),
+        List.of("自然语言处理","natural language processing","NLP"),
+        List.of("检索增强生成","retrieval augmented generation","RAG"),
+        List.of("知识图谱","knowledge graph"),
+        List.of("图神经网络","graph neural network","GNN"),
+        List.of("数据挖掘","data mining"),
+        List.of("人机交互","human computer interaction","HCI"),
+        List.of("分布式系统","distributed systems"),
+        List.of("云计算","cloud computing"),
+        List.of("信息安全","information security"),
+        List.of("数据库","database","database systems"),
+        List.of("查询优化","query optimization"),
         List.of("变异测试","mutation testing","mutation analysis"),
         List.of("回归测试","regression testing","regression test selection"),
         List.of("单元测试","unit testing","unit test generation"),
@@ -122,6 +139,40 @@ final class SearchExpansion {
         List.of("大语言模型","large language models","large language model","LLM"),
         List.of("程序分析","program analysis","static analysis"),
         List.of("持续集成","continuous integration","CI/CD"));
+
+    private static final Pattern QUESTION=Pattern.compile("^(?:请问|如何|怎样|怎么|为什么|有哪些|能否|是否|what\\b|why\\b|which\\b|how\\b|can\\b)|[?？]$");
+    private static final Pattern FILLER=Pattern.compile(
+        "请问|如何|怎样|怎么|为什么|有哪些|能否|是否|使用|利用|通过|基于|评估|评价|提高|提升|改善|应用于|进行|之间|关系|什么|方法|[在和与的用对中吗把去]" +
+        "|\\b(?:how|what|why|which|can|could|does|do|is|are|we|i|a|an|the|to|in|on|and|with|for|use|using|evaluate|improve)\\b|[?？,，。]");
+    private static final Map<String,List<String>> EQUIVALENTS=new HashMap<>();
+    private static final Pattern TERM_PAIR;
+    static {
+        // Only the first two entries are equivalent. Related suggestions must remain opt-in.
+        for(var group:TERMS) for(String term:group.subList(0,2)) EQUIVALENTS.put(term,group);
+        TERM_PAIR=Pattern.compile(EQUIVALENTS.keySet().stream().sorted(Comparator.comparingInt(String::length).reversed())
+            .map(term->term.charAt(0)>'z'?Pattern.quote(term):"(?<![a-z0-9])"+Pattern.quote(term)+"(?![a-z0-9])")
+            .collect(Collectors.joining("|")));
+    }
+
+    /** Keep names and technical qualifiers from a question, replacing recognized concepts as a group. */
+    static List<String> questionTerms(String query) {
+        String text=normalize(query);
+        if(!QUESTION.matcher(text).find()) return List.of();
+        var matcher=TERM_PAIR.matcher(text);
+        if(!matcher.find()) return List.of();
+        var zh=new StringJoiner(" ");
+        var en=new StringJoiner(" ");
+        int start=0;
+        do {
+            String prefix=FILLER.matcher(text.substring(start,matcher.start())).replaceAll(" ");
+            var pair=EQUIVALENTS.get(matcher.group());
+            zh.add(prefix).add(pair.get(0));
+            en.add(prefix).add(pair.get(1));
+            start=matcher.end();
+        } while(matcher.find());
+        String tail=FILLER.matcher(text.substring(start)).replaceAll(" ");
+        return List.of(normalize(en.add(tail).toString()),normalize(zh.add(tail).toString()));
+    }
 
     static List<String> glossaryVariants(String input) {
         if(!validVariant(input)) return List.of();

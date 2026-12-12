@@ -10,9 +10,13 @@ public record SearchCriteria(List<String> types,List<String> scholars,List<Strin
     @JsonInclude(JsonInclude.Include.NON_EMPTY) String booleanQuery,
     @JsonInclude(JsonInclude.Include.NON_NULL) Boolean openFulltext,
     @JsonInclude(JsonInclude.Include.NON_EMPTY) String ccfTier,
-    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> variants) {
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> variants,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) String author,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) String sourceInstitution,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) String jcr,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) String cas) {
     static final Map<String,String> PERSON_FIELDS=Map.of("patentInventor","PATENT","projectLead","PROJECT");
-    static final Set<String> BASE_PARAMETERS=Set.of("q","type","scholar","institution","field","venue","publisher","oa","includeDescendants","institutionScope","from","to","dataset","sort","page","size","revision","excludeRetracted","topic","booleanQuery","openFulltext","ccfTier","variant");
+    static final Set<String> BASE_PARAMETERS=Set.of("q","type","scholar","institution","field","venue","publisher","oa","includeDescendants","institutionScope","from","to","dataset","sort","page","size","revision","excludeRetracted","topic","booleanQuery","openFulltext","ccfTier","variant","author","sourceInstitution","jcr","cas");
     public SearchCriteria {
         types=values(types,12);scholars=values(scholars,80);institutions=values(institutions,80);fields=values(fields,100);
         venues=values(venues,300);publishers=values(publishers,200);oa=values(oa,20);
@@ -21,6 +25,15 @@ public record SearchCriteria(List<String> types,List<String> scholars,List<Strin
         if(!booleanQuery.isEmpty()) BooleanSearch.parse(booleanQuery);
         openFulltext=Boolean.TRUE.equals(openFulltext)?Boolean.TRUE:null;
         ccfTier=Objects.toString(ccfTier,"").strip();
+        author=Objects.toString(author,"").strip();
+        sourceInstitution=Objects.toString(sourceInstitution,"").strip();
+        jcr=Objects.toString(jcr,"").strip();
+        cas=Objects.toString(cas,"").strip();
+        if(!jcr.isEmpty()) JournalRankingService.checkTier("JCR",jcr);
+        if(!cas.isEmpty()) JournalRankingService.checkTier("CAS",cas);
+        if(author.length()>200||sourceInstitution.length()>300) throw ApiException.bad("作者姓名最多 200 字，来源机构最多 300 字");
+        if((!author.isEmpty()||!sourceInstitution.isEmpty()||!jcr.isEmpty()||!cas.isEmpty())&&!types.isEmpty()&&!types.contains("PAPER"))
+            throw ApiException.bad("作者姓名、来源机构和期刊分区仅适用于论文");
         if(!ccfTier.isEmpty()&&CcfSoftwareJournals.venues(ccfTier).isEmpty()) throw ApiException.bad("CCF 分类须为 A、B 或 C");
         variants=variants==null?List.of():variants;
         if(variants.size()>SearchExpansion.MAX_ALTERNATIVES||variants.stream().anyMatch(value->value==null||!SearchExpansion.validVariant(value)))
@@ -50,7 +63,7 @@ public record SearchCriteria(List<String> types,List<String> scholars,List<Strin
         }
         if(set.size()>20) throw ApiException.bad("同维度最多20个不同筛选值");return List.copyOf(set);
     }
-    static SearchCriteria legacy(String type,String scholar,String institution,String field) {return new SearchCriteria(List.of(type),List.of(scholar),List.of(institution),List.of(field),List.of(),List.of(),List.of(),true,"same_contribution",Map.of(),"","",false,"",List.of());}
+    static SearchCriteria legacy(String type,String scholar,String institution,String field) {return new SearchCriteria(List.of(type),List.of(scholar),List.of(institution),List.of(field),List.of(),List.of(),List.of(),true,"same_contribution",Map.of(),"","",false,"",List.of(),"","","","");}
     static SearchCriteria from(MultiValueMap<String,String> parameters) {
         var attributes=new TreeMap<String,List<String>>();
         for(String key:parameters.keySet()) {
@@ -61,7 +74,8 @@ public record SearchCriteria(List<String> types,List<String> scholars,List<Strin
         return new SearchCriteria(parameters.get("type"),parameters.get("scholar"),parameters.get("institution"),parameters.get("field"),
             parameters.get("venue"),parameters.get("publisher"),parameters.get("oa"),bool(parameters,"includeDescendants",true),
             scalar(parameters,"institutionScope","same_contribution"),attributes,scalar(parameters,"topic",""),
-            scalar(parameters,"booleanQuery",""),bool(parameters,"openFulltext",false),scalar(parameters,"ccfTier",""),parameters.get("variant"));
+            scalar(parameters,"booleanQuery",""),bool(parameters,"openFulltext",false),scalar(parameters,"ccfTier",""),parameters.get("variant"),
+            scalar(parameters,"author",""),scalar(parameters,"sourceInstitution",""),scalar(parameters,"jcr",""),scalar(parameters,"cas",""));
     }
     static String scalar(MultiValueMap<String,String> parameters,String key,String fallback) {
         var values=parameters.get(key);if(values==null||values.isEmpty()) return fallback;if(values.size()!=1) throw ApiException.bad("参数 "+key+" 不能重复");return values.getFirst();

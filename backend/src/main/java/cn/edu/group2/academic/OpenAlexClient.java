@@ -34,7 +34,7 @@ public class OpenAlexClient {
             return id.startsWith(prefix)&&subfields.contains(id.substring(prefix.length()));
         }
     }
-    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,referenced_works,referenced_works_count,updated_date,is_retracted,is_pulled,primary_topic";
+    static final String SELECT="id,doi,title,type,publication_date,publication_date_precision,publication_year,biblio,authorships,is_authors_truncated,primary_location,best_oa_location,open_access,abstract_inverted_index,cited_by_count,referenced_works,referenced_works_count,updated_date,is_retracted,is_pulled,primary_topic,keywords";
     private final OpenAlexTransport transport;private final CrawlStore store;private final ObjectMapper json;private final Validator validator;private final String apiKey;
     OpenAlexClient(OpenAlexTransport transport,CrawlStore store,ObjectMapper json,Validator validator,
         @Value("${app.crawl.openalex-api-key:}") String apiKey) {
@@ -195,6 +195,13 @@ public class OpenAlexClient {
         var details=new LinkedHashMap<String,Object>();
         details.put("parserVersion","openalex-v3-references");details.put("ruleVersion","openalex-bounded-papers-v1");details.put("sourceType",type);
         details.putAll(bibliography(item));
+        var keywords = new LinkedHashSet<String>();
+        for (var keyword : item.path("keywords")) {
+            String name = clean(keyword.path("display_name").asText(""));
+            if (!name.isBlank() && name.length() <= 100) keywords.add(name);
+            if (keywords.size() == 12) break;
+        }
+        if (!keywords.isEmpty()) details.put("keywords", List.copyOf(keywords));
         details.put("sourceWorkId",sourceId);details.put("classificationStatus","UNCLASSIFIED");
         details.put("sourceDatePrecision",item.path("publication_date_precision").asText(""));
         details.put("upstreamAuthorsTruncated",item.path("is_authors_truncated").asBoolean(false));
@@ -251,6 +258,7 @@ public class OpenAlexClient {
             paperAccess.put("referencesSource","OpenAlex");paperAccess.put("referencesEvidenceUrl",evidence);
         }
         if(!paperAccess.isEmpty()) details.put("paperAccess",paperAccess);
+        if (!keywords.isEmpty() && json.writeValueAsString(details).length() > 16000) details.remove("keywords");
         Integer cited=null;
         if(!item.path("cited_by_count").isNull()&&!item.path("cited_by_count").isMissingNode()) {
             long value=integer(item.path("cited_by_count"));

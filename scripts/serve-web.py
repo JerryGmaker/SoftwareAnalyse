@@ -15,18 +15,20 @@ PRODUCTION = "https://1.94.41.142:8080"
 CA = ROOT / "frontend/AcademicDesktop/Assets/server-ca.pem"
 IDENTIFIER = r"[a-zA-Z0-9_-]+"
 PUBLIC = re.compile(
-    rf"/api/(?:reference|statistics|works(?:/{IDENTIFIER})?|papers/(?:resolve|search-expansions|external-search)"
+    rf"/api/(?:reference|statistics|trends(?:/search|/download)?|works(?:/{IDENTIFIER}(?:/connections)?)?|papers/(?:resolve|search-expansions|external-search)"
     rf"|scholars(?:/{IDENTIFIER}/(?:portal|fields))?|institutions(?:/{IDENTIFIER})?|fields/tree|graph(?:/path|/evidence)?)"
 )
-SEARCH_POST = {"/api/works/expansions", "/api/papers/external-search"}
+SEARCH_POST = {"/api/works/expansions", "/api/papers/external-search", "/api/trends/search", "/api/trends/download"}
 CRAWL_READ = re.compile(rf"/api/admin/crawl/(?:sources|checkpoints|tasks(?:/{IDENTIFIER}(?:/pages/\d+)?)?|paper-documents(?:/{IDENTIFIER}/(?:PDF|HTML))?)")
 CRAWL_WRITE = re.compile(rf"/api/admin/crawl/(?:tasks(?:/{IDENTIFIER}/actions)?|sources/{IDENTIFIER}/settings|paper-documents)")
 QUOTA_MINE = "/api/me/openalex-quota"
+JOURNAL_RANKINGS = re.compile(r"/api/admin/journal-rankings/(?:JCR|CAS)")
 QUOTA_ADMIN = "/api/admin/crawl/openalex-quotas"
 QUOTA_REFRESH = re.compile(rf"{QUOTA_ADMIN}/{IDENTIFIER}/refresh")
 AUTH_COOKIE_ROUTES = {"/api/auth/login", "/api/auth/restore", "/api/auth/logout"}
 WORKSPACE = re.compile(
     rf"/api/(?:auth/(?:login|register|logout|me|restore)|claims(?:/{IDENTIFIER}(?:/actions)?)?"
+    rf"|me/library(?:/(?:selection|favorite|reading|search|remove|clear|folder))?"
     rf"|admin/dashboard(?:/claims|/index-attention)?|me/profile|me/outcomes(?:/inactive|/{IDENTIFIER}/annotation)?|me/statistics"
     rf"|me/outcome-archives|me/outcome-merge-archives|me/feedback|feedback(?:/challenge|/{IDENTIFIER}(?:/status|/supplement)?)?"
     rf"|admin/feedback(?:/{IDENTIFIER})?|admin/(?:audit|imports|lifecycle|quality(?:/conflicts/{IDENTIFIER})?)"
@@ -100,12 +102,13 @@ class Preview(BaseHTTPRequestHandler):
                  or path == QUOTA_MINE + "/refresh" and self.command == "POST"
                  or path == QUOTA_ADMIN and self.command == "GET"
                  or QUOTA_REFRESH.fullmatch(path) and self.command == "POST")
-        if self.command in {"PUT", "DELETE"} and not quota:
+        ranking = self.command == "PUT" and JOURNAL_RANKINGS.fullmatch(path)
+        if self.command in {"PUT", "DELETE"} and not (quota or ranking):
             return self.fail(405, "该预览接口不支持此操作")
         public = PUBLIC.fullmatch(path) is not None
         public_search = path in SEARCH_POST and self.command == "POST" and self.server.workspace_enabled
         crawl = (CRAWL_READ if self.command == "GET" else CRAWL_WRITE).fullmatch(path)
-        if not public and not crawl and not quota and not WORKSPACE.fullmatch(path):
+        if not public and not crawl and not quota and not ranking and not WORKSPACE.fullmatch(path):
             return self.fail(404, "预览没有此接口")
         if public and self.command != "GET" and not public_search:
             return self.fail(405, "当前预览仅支持读取此公开接口")
@@ -114,6 +117,8 @@ class Preview(BaseHTTPRequestHandler):
         if not public and not self.server.workspace_enabled:
             return self.fail(403, "当前为生产只读预览；账号业务可在本机演示服务中体验")
         headers = {"Accept": "application/json"}
+        if public and self.headers.get("Prefer") == "respond-async":
+            headers["Prefer"] = "respond-async"
         if not public and self.headers.get("Authorization"):
             headers["Authorization"] = self.headers["Authorization"]
         cookie_route = path in AUTH_COOKIE_ROUTES

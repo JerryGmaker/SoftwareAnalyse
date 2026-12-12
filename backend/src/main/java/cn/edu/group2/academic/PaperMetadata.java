@@ -18,6 +18,13 @@ final class PaperMetadata {
 
     private PaperMetadata() {}
 
+    static Map<String,Object> citationFields(JsonNode details) {
+        var fields = new LinkedHashMap<String,Object>();
+        for (String key : List.of("volume","issue","pages","pageOrArticleNumber","articleNumber","firstPage","lastPage","sourceType"))
+            if (details.hasNonNull(key) && details.get(key).isValueNode()) fields.put(key, details.get(key));
+        return fields;
+    }
+
     static Metadata classify(String title,String abstractText,String venue,String source,JsonNode raw) {
         var topic=raw.path("primary_topic");
         String field=null,fieldSource=null;

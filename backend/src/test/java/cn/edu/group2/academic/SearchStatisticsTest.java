@@ -107,6 +107,21 @@ class SearchStatisticsTest {
   assertEquals(1,russian.size());
   assertFalse(russian.getFirst().containsKey("expandedMatchQuery"));
  }
+ @Test void localQuestionsKeepTechnicalQualifiersAndMatchBothLanguages() {
+  String field=unique();
+  long revision=publish(
+    paper(unique(),"Mutation testing for Java unit testing","","2024",null,List.of(),field),
+    paper(unique(),"Java 单元测试与变异测试","","2024",null,List.of(),field),
+    paper(unique(),"Mutation testing and unit testing for Python","","2024",null,List.of(),field));
+  for(String question:List.of("如何使用变异测试评估 Java 单元测试？","How can we use mutation testing to evaluate Java unit testing?")) {
+   var query=q(question,field,"relevance",0,20,revision);
+   var found=rows(catalog.search(query).get("items"));
+   assertEquals(2,found.size());
+   assertTrue(found.stream().allMatch(row->row.get("expandedMatchQuery").toString().contains("java")));
+   assertEquals(2L,((Map<?,?>)catalog.stats(query).get("metrics")).get("total"));
+  }
+  assertEquals(List.of(),SearchExpansion.questionTerms("Java 单元测试"));
+ }
  @Test void tokenizerPreservesIndependentSingleCharactersAndTechnicalWords() {
   assertEquals(List.of("甲","graph"),SearchTerms.query("甲 graph"));assertEquals(List.of("r","language"),SearchTerms.query("R language"));
   assertEquals(List.of("机器","器学","学习"),SearchTerms.query("机器学习"));assertEquals(List.of("c++"),SearchTerms.query("C++"));
