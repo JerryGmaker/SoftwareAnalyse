@@ -4,65 +4,110 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="same-origin">
-  <title>账号工作台 · 学术成果检索与分享平台</title>
+  <title>个人工作台 · 学术成果检索与分享平台</title>
+  <link rel="icon" href="assets/emblem.svg" type="image/svg+xml">
   <link rel="stylesheet" href="portal.css">
   <link rel="stylesheet" href="workspace.css">
   <link rel="stylesheet" href="migration.css">
+  <script defer src="paper-tools.js"></script>
   <script type="module" src="account.js"></script>
 </head>
 <body class="account-page">
   <a class="skip-link" href="#account-main">跳到主要内容</a>
-  <header class="account-header">
-    <a class="brand" href="./"><span class="book-mark" aria-hidden="true"></span>学术成果平台</a>
-    <a class="public-link" href="./">成果检索</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" data-catalog-nav><span class="book-mark" aria-hidden="true"></span>学术成果平台</a>
+      <nav aria-label="主导航">
+        <a class="public-link" href="./">成果检索</a>
+        <a href="./?view=statistics" data-catalog-nav>数据统计</a>
+        <a href="directory.html" data-catalog-nav>学者与合作</a>
+        <a class="library-link" href="account.html#library" data-catalog-nav>文献库</a>
+        <a class="workspace-link" href="account.html" aria-current="page" data-catalog-nav>个人工作台</a>
+      </nav>
+    </div>
   </header>
   <main class="account-main" id="account-main" tabindex="-1">
-    <section class="auth-card" id="auth-panel" aria-labelledby="auth-heading">
-      <h1 id="auth-heading" tabindex="-1">登录工作台</h1>
-      <p id="auth-intro">登录后可提交申请，并查看办理进度。</p>
-      <nav class="auth-switch" aria-label="账号操作">
-        <a href="#login" id="login-tab" aria-current="page">登录</a>
-        <a href="#register" id="register-tab">注册</a>
-      </nav>
-      <form class="auth-form" id="login-form" method="post">
-        <label class="form-field" for="login-name">用户名
-          <input id="login-name" name="username" autocomplete="username" maxlength="80" required>
-        </label>
-        <label class="form-field" for="login-password">密码
-          <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
-        </label>
-        <label class="remember-login"><input name="remember" type="checkbox"> 在此浏览器记住登录 30 天</label>
-        <button class="primary-button" type="submit" disabled>登录</button>
-      </form>
-      <form class="auth-form" id="register-form" method="post" hidden>
-        <div class="form-field">
-          <label for="register-name">用户名</label>
-          <input id="register-name" name="username" autocomplete="username" minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\-]{3,40}" aria-describedby="username-help" required>
-          <small id="username-help">3–40 个字符，可使用字母、数字、点、下划线和短横线。</small>
-        </div>
-        <label class="form-field" for="register-display">显示名称
-          <input id="register-display" name="displayName" autocomplete="name" maxlength="100" required>
-        </label>
-        <div class="form-field">
-          <label for="register-password">密码</label>
-          <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="password-help" required>
-          <small id="password-help">使用 12–128 个字符。</small>
-        </div>
-        <button class="primary-button" type="submit" disabled>注册账号</button>
-      </form>
-      <p class="form-message" id="auth-message" role="status" aria-live="polite"></p>
-      <noscript>请在浏览器中启用 JavaScript 以使用账号工作台。</noscript>
+    <section class="auth-shell" id="auth-panel" aria-labelledby="auth-heading">
+      <div class="auth-cover">
+        <p class="auth-kicker" lang="en">Research workspace</p>
+        <h2>个人研究空间</h2>
+        <p id="auth-intro">按研究主题整理文献，记录阅读进度，随时回到上一次检索。</p>
+      </div>
+      <div class="auth-card">
+        <h1 id="auth-heading" tabindex="-1">登录工作台</h1>
+        <nav class="auth-switch" aria-label="账号操作">
+          <a href="#login" id="login-tab" aria-current="page">登录</a>
+          <a href="#register" id="register-tab">注册</a>
+        </nav>
+        <form class="auth-form" id="login-form" method="post">
+          <div class="form-field">
+            <label for="login-name">用户名</label>
+            <div class="auth-input" data-icon="profile">
+              <input id="login-name" name="username" autocomplete="username" placeholder="请输入用户名" maxlength="80" required>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="login-password">密码</label>
+            <div class="auth-input" data-icon="lock">
+              <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="128" required>
+              <label class="password-toggle" data-icon="eye"><input type="checkbox" aria-label="显示密码"></label>
+            </div>
+          </div>
+          <label class="remember-login"><input name="remember" type="checkbox"> 在此浏览器记住登录 30 天</label>
+          <button class="primary-button" type="submit" disabled>登录</button>
+        </form>
+        <form class="auth-form" id="register-form" method="post" hidden>
+          <div class="form-field">
+            <label for="register-name">用户名</label>
+            <div class="auth-input" data-icon="profile">
+              <input id="register-name" name="username" autocomplete="username" placeholder="设置用户名" minlength="3" maxlength="40" pattern="[A-Za-z0-9_.\-]{3,40}" aria-describedby="username-help" required>
+            </div>
+            <small id="username-help">3–40 个字符，可使用字母、数字、点、下划线和短横线。</small>
+          </div>
+          <div class="form-field">
+            <label for="register-display">显示名称</label>
+            <div class="auth-input" data-icon="badge">
+              <input id="register-display" name="displayName" autocomplete="name" placeholder="填写姓名或昵称" maxlength="100" required>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="register-password">密码</label>
+            <div class="auth-input" data-icon="lock">
+              <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="设置登录密码" minlength="12" maxlength="128" aria-describedby="password-help" required>
+              <label class="password-toggle" data-icon="eye"><input type="checkbox" aria-label="显示密码"></label>
+            </div>
+            <small id="password-help">使用 12–128 个字符。</small>
+          </div>
+          <button class="primary-button" type="submit" disabled>注册账号</button>
+        </form>
+        <p class="form-message" id="auth-message" role="status" aria-live="polite"></p>
+        <noscript>请在浏览器中启用 JavaScript 以使用账号工作台。</noscript>
+      </div>
     </section>
     <section class="workspace-shell" id="workspace-panel" aria-labelledby="workspace-title" hidden>
       <div class="workspace-heading">
-        <div>
-          <h1 id="workspace-title" tabindex="-1">工作台</h1>
+        <div class="workspace-avatar" aria-hidden="true"></div>
+        <div class="workspace-identity">
+          <h1 id="workspace-title" tabindex="-1">个人工作台</h1>
           <p class="workspace-user" id="workspace-user"></p>
         </div>
-        <button class="secondary-button" type="button" id="logout">退出登录</button>
+        <button class="secondary-button" type="button" id="logout" data-icon="logout">退出登录</button>
       </div>
-      <p class="form-message" id="workspace-message" role="status" aria-live="polite"></p>
-      <div id="workspace-content"></div>
+      <div class="workspace-grid">
+        <nav class="desk-nav" aria-label="工作台功能">
+          <div class="desk-nav-group">
+            <button type="button" data-desk="workspace" data-icon="workspace">业务办理</button>
+            <button type="button" data-desk="library" data-icon="library">我的收藏</button>
+            <button type="button" data-desk="reading" data-icon="reading">阅读记录</button>
+            <button type="button" data-desk="searches" data-icon="searches">检索历史</button>
+          </div>
+          <div class="desk-nav-group" id="desk-tools"></div>
+        </nav>
+        <div class="workspace-body">
+          <p class="form-message" id="workspace-message" role="status" aria-live="polite"></p>
+          <div id="workspace-content" tabindex="-1"></div>
+        </div>
+      </div>
     </section>
   </main>
 </body>

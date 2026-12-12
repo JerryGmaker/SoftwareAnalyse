@@ -3,7 +3,7 @@ import { mountCrawl } from './crawl.js';
 import { mountMyQuota } from './openalex-quota.js';
 import { mountAdmin } from './management.js';
 import { mountFeedback } from './feedback.js';
-import { mountProfile, mountOutcomes } from './personal.js';
+import { mountProfile, mountOutcomes, deskIcon, deskEmpty, loadOverview } from './personal.js';
 
 const kinds = { IDENTITY:'科研人员身份认证', PORTAL:'认领学者门户', OUTCOME:'认领本人贡献', REVOKE:'撤销本人贡献', ...specialTypes };
 const states = { DRAFT:'草稿', PENDING_REVIEW:'待审核', UNDER_REVIEW:'审核中', NEED_MORE_INFO:'待补充', APPROVED:'已通过', REJECTED:'已驳回', WITHDRAWN:'已撤回', NO_DATA:'暂无数据' };
@@ -105,8 +105,18 @@ function availableKinds(user) {
   return [...(user.scholarId ? ['OUTCOME','REVOKE'] : ['PORTAL','PORTAL_NEW']), 'SUPPLEMENT','INDEX','CORRECTION','INSTITUTION'];
 }
 
+export function workspaceTools(user) {
+  const admin = user.role === 'ADMIN';
+  return {
+    ...(admin ? {crawl:'来源采集', admin:'管理与治理'} : {outcomes:'我的成果与说明', statistics:'本人统计'}),
+    feedback:admin ? '公众反馈审核' : '我的反馈',
+    profile:'个人资料',
+    quota:'我的 OpenAlex 额度'
+  };
+}
+
 // Each view owns its request signal. Leaving it or logging out retires late responses.
-export function mountWorkspace(container, {user, request, refreshUser}) {
+export function mountWorkspace(container, {user, request, refreshUser, route, onHome}) {
   let current, page = 0, stateFilter = 'PENDING_REVIEW', kindFilter = '', closed = false;
   function begin() {
     current?.abort();
@@ -123,7 +133,11 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
   function error(view, err) {
     if (!view.signal.aborted) view.message.textContent = err.message;
   }
-  function backButton() { return button('返回列表', () => list(true)); }
+  function backButton() {
+    const back = button('返回列表', route === 'workspace' ? () => list(true) : onHome);
+    back.prepend(deskIcon('back'));
+    return back;
+  }
   function heading(view, title, ...actions) {
     const bar = node('div', null, 'desk-heading');
     bar.append(node('h2', title), ...actions);
@@ -138,34 +152,42 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
       await mount(host,{api:view.api,status:view.message,signal:view.signal,user,refreshUser});
     } catch (err) { error(view,err); }
   }
-  const tool = (title,mount) => button(title,() => openTool(title,mount));
   async function personalStatistics(dataset = 'real') {
     const v = begin();
     heading(v, '本人统计', backButton());
     const selection = select({real:'真实数据', demo:'演示数据'}, dataset);
     selection.onchange = () => personalStatistics(selection.value);
-    v.body.append(field('成果数据目录', selection));
+    const scope = field('成果数据目录', selection);
+    scope.classList.add('personal-scope');
+    v.body.append(scope);
     v.message.textContent = '正在读取本人统计…';
     try {
       const data = await v.api('/api/me/statistics?' + new URLSearchParams({dataset}));
       if (v.signal.aborted) return;
       const outcomes = data.outcomes;
-      v.body.append(node('h3', '已确认成果'), node('p', '共 ' + outcomes.metrics.total + ' 项'));
+      const groups = node('div',null,'personal-totals');
+      const confirmed = node('section');
+      const applications = node('section');
+      confirmed.append(node('h3', '已确认成果'), node('p', '共 ' + outcomes.metrics.total + ' 项'));
       const lines = [
         outcomes.types.map(item => (displayValues.type[item.type] || item.type) + ' ' + item.count),
         outcomes.years.map(item => (item.year ?? '年份未知') + '：' + item.count)
       ];
-      for (const line of lines) if (line.length) v.body.append(node('p', line.join(' · ')));
-      v.body.append(node('h3', '本人申请'), node('p', '共 ' + data.applicationTotal + ' 项 · 全部目录'));
+      for (const line of lines) if (line.length) confirmed.append(node('p', line.join(' · ')));
+      applications.append(node('h3', '本人申请'), node('p', '共 ' + data.applicationTotal + ' 项 · 全部目录'));
       const list = node('ul');
       for (const item of data.applications) {
         list.append(node('li', (kinds[item.kind] || item.kind) + ' · ' + (states[item.state] || item.state) + ' · ' + item.count + ' 项'));
       }
-      if (list.childElementCount) v.body.append(list);
+      if (list.childElementCount) applications.append(list);
+      groups.append(confirmed,applications);
+      v.body.append(groups);
       if (data.feedback?.length) {
         const feedback = node('ul');
         for (const row of data.feedback) feedback.append(node('li',row.state + ' · ' + row.count + ' 项'));
-        v.body.append(node('h3','本人反馈'),feedback);
+        const section = node('section');
+        section.append(node('h3','本人反馈'),feedback);
+        groups.append(section);
       }
       v.message.textContent = '';
     } catch (err) { error(v, err); }
@@ -177,31 +199,26 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
       if (v.signal.aborted) return;
       const admin = user.role === 'ADMIN';
       const actions = node('div', null, 'action-bar');
-      actions.append(button('刷新', () => list(true)));
-      actions.append(button('我的 OpenAlex 额度', () => {
-        const view = begin();
-        heading(view, '我的 OpenAlex 额度', backButton());
-        const panel = node('div');
-        view.body.append(panel);
-        mountMyQuota(panel,view.api,view.signal);
-      }));
-      if (admin) actions.append(button('来源采集', () => {
-        const view = begin();
-        mountCrawl(view.body, {request:view.api, signal:view.signal, onBack:() => list()});
-      }));
-      actions.append(tool('个人资料',mountProfile),tool(admin ? '公众反馈审核' : '我的反馈',mountFeedback));
-      if (admin) actions.append(tool('管理与治理',(host,view) => mountAdmin(host,view,detail)));
-      if (!admin) actions.append(tool('我的成果与说明',mountOutcomes));
-      if (!admin) actions.append(button('本人统计', () => personalStatistics()), button('新建申请', () => compose(), true));
+      const reload = button('刷新', () => list(true));
+      reload.prepend(deskIcon('refresh'));
+      actions.append(reload);
+      if (!admin) {
+        const create = button('新建申请', () => compose(), true);
+        create.prepend(deskIcon('plus'));
+        actions.append(create);
+      }
+      loadOverview(v.body.parentNode, v, admin);
       heading(v, admin ? '申请审核' : '我的申请', actions);
       const query = new URLSearchParams({page, size:pageSize});
       if (admin) {
-        const filters = node('div', null, 'form-grid');
+        const filters = node('div', null, 'review-filters');
         const state = select({'':'全部状态', ...states}, stateFilter);
         const kind = select({'':'全部类型', ...kinds}, kindFilter);
         function filter() { stateFilter = state.value; kindFilter = kind.value; page = 0; list(); }
         state.onchange = kind.onchange = filter;
-        filters.append(field('审核状态',state), field('申请类型',kind));
+        filters.append(field('审核状态',state), field('申请类型',kind), button('重置', () => {
+          state.value = 'PENDING_REVIEW'; kind.value = ''; filter();
+        }));
         v.body.append(filters);
         query.set('state', stateFilter);
         query.set('kind', kindFilter);
@@ -211,7 +228,11 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
       if (v.signal.aborted) return;
       if (page > 0 && !data.items.length) { page = 0; return list(false, notice); }
       v.message.textContent = notice;
-      if (!data.items.length) { v.body.append(node('p', admin ? '当前筛选下没有申请。' : '还没有申请。点击“新建申请”开始。','empty-state')); return; }
+      if (!data.items.length) {
+        v.body.append(admin ? deskEmpty('当前没有符合条件的申请','可切换审核状态或申请类型，查看其他记录。')
+          : deskEmpty('还没有申请', user.role === 'USER' ? '点击“新建申请”办理科研人员身份认证或登记机构。' : '点击“新建申请”办理成果认领、补录或题录纠错。'));
+        return;
+      }
       const rows = node('div', null, 'claim-list');
       for (const c of data.items) {
         const row = button('', () => detail(c.id));
@@ -432,7 +453,21 @@ export function mountWorkspace(container, {user, request, refreshUser}) {
     } catch (err) { error(v,err); if (!v.signal.aborted) v.body.append(backButton()); }
   }
   const intent = new URL(location.href).searchParams;
-  if (['OUTCOME','CORRECTION','PORTAL'].includes(intent.get('kind')) && intent.get('work') && user.role !== 'ADMIN') {
+  const tools = workspaceTools(user);
+  if (Object.hasOwn(tools, route)) {
+    const mount = {
+      profile:mountProfile, outcomes:mountOutcomes, feedback:mountFeedback,
+      admin:(host,view) => mountAdmin(host,view,detail),
+      quota:(host,view) => mountMyQuota(host,view.api,view.signal)
+    };
+    if (route === 'crawl') {
+      const view = begin();
+      mountCrawl(view.body, {request:view.api, signal:view.signal, onBack:onHome});
+    } else if (route === 'statistics') personalStatistics();
+    else openTool(tools[route],mount[route]);
+  } else if (route === 'workspace' && location.hash === '#workspace') {
+    list();
+  } else if (['OUTCOME','CORRECTION','PORTAL'].includes(intent.get('kind')) && intent.get('work') && user.role !== 'ADMIN') {
     compose(intent.get('kind'),intent.get('work'));
   } else if (intent.get('kind') === 'FEEDBACK' && user.role !== 'ADMIN') {
     openTool('我的反馈',(host,view) => mountFeedback(host,{...view,state:{id:intent.get('work'),kind:intent.get('target')}}));

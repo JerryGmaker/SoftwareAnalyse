@@ -99,7 +99,12 @@ jobs:
             sleep 1
           done
           curl -fsS --max-time 3 "http://127.0.0.1:$MANAGEMENT_PORT/actuator/health/readiness"
-          NODE_PATH="$run_dir/node_modules" node ../scripts/test-web-workflows.cjs "http://127.0.0.1:$PORT/api/web/"
+          export NODE_PATH="$run_dir/node_modules"
+          node ../scripts/test-web-workflows.cjs "http://127.0.0.1:$PORT/api/web/"
+          node ../scripts/test-web-library.cjs "http://127.0.0.1:$PORT/api/web/"
+          node ../scripts/test-catalog-web.cjs
+          node ../scripts/test-trends-web.cjs
+          node ../scripts/test-paper-tools.cjs
       - name: Preserve the offline web upgrade
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

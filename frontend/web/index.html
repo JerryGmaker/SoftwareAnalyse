@@ -3,9 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="same-origin">
   <title>学术成果检索与分享平台</title>
   <link rel="stylesheet" href="portal.css">
   <link rel="stylesheet" href="migration.css">
+  <link rel="stylesheet" href="insights.css">
+  <link rel="icon" href="assets/emblem.svg" type="image/svg+xml">
+  <script defer src="paper-tools.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="trends.js"></script>
+  <script defer src="discovery.js"></script>
   <script defer src="portal.js"></script>
 </head>
 <body>
@@ -16,98 +23,136 @@
       <nav aria-label="主导航">
         <a href="./" data-view="catalog" aria-current="page">成果检索</a>
         <a href="?view=statistics" data-view="statistics">数据统计</a>
-        <a href="directory.html">学者与合作</a>
+        <a href="directory.html" data-directory>学者与合作</a>
+        <a href="account.html#library">文献库</a>
         <a class="workspace-link" href="account.html">个人工作台</a>
       </nav>
     </div>
   </header>
   <main class="catalog-main" id="catalog-main">
-    <div class="masthead" data-section="catalog">
-      <div class="masthead-copy">
-        <h1>学术成果检索</h1>
-        <p>查找论文、授权专利、科研项目与获奖成果，<br class="wide-only">查看贡献者与来源记录。</p>
-      </div>
-      <img class="masthead-image" src="assets/library.webp" width="1250" height="833" alt="" fetchpriority="high">
-    </div>
-    <form id="search-form" class="search-panel" role="search" aria-label="检索与统计筛选">
-      <div class="search-line">
-        <label class="query-label"><span class="search-icon" aria-hidden="true"></span><span class="sr-only">检索关键词</span><input name="q" type="search" placeholder="输入题名、关键词、DOI 或成果编号" maxlength="500"></label>
-        <button class="primary-button" type="submit">检索</button>
-      </div>
-      <nav class="topic-search" aria-labelledby="topic-search-heading">
-        <div class="topic-heading">
-          <h2 id="topic-search-heading">按研究主题找论文</h2>
-          <a data-clear-topic data-route href="./" hidden>清除主题</a>
+    <div class="search-region" role="search" aria-label="检索与统计筛选">
+      <div class="masthead">
+        <div class="campus" data-section="catalog">
+          <img src="assets/campus.webp" width="2172" height="724" alt="" fetchpriority="high">
         </div>
-        <div class="topic-links">
-          <a data-topic="artificial-intelligence" data-route href="?topic=artificial-intelligence&amp;sort=year">人工智能</a>
-          <a data-topic="software-testing" data-route href="?topic=software-testing&amp;sort=year">软件测试</a>
-          <a data-topic="software-architecture" data-route href="?topic=software-architecture&amp;sort=year">软件架构</a>
-          <a data-topic="cybersecurity" data-route href="?topic=cybersecurity&amp;sort=year">信息安全</a>
-          <a data-topic="data-mining" data-route href="?topic=data-mining&amp;sort=year">数据挖掘</a>
-          <a data-topic="human-computer-interaction" data-route href="?topic=human-computer-interaction&amp;sort=year">人机交互</a>
-          <a data-topic="distributed-systems" data-route href="?topic=distributed-systems&amp;sort=year">分布式与云计算</a>
-          <a data-topic="databases" data-route href="?topic=databases&amp;sort=year">数据库</a>
+        <h1 data-section="catalog">学术成果检索</h1>
+        <div class="search-line">
+          <label class="type-select"><span class="sr-only">成果类型</span><select name="type" form="search-form"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
+          <label class="query-label"><span class="sr-only">检索关键词</span>
+            <input form="search-form" name="q" type="search" placeholder="输入题名、关键词、DOI、arXiv ID 或成果编号" maxlength="500" aria-keyshortcuts="/">
+          </label>
+          <kbd class="shortcut" aria-hidden="true">/</kbd>
+          <button class="primary-button" type="submit" form="search-form"><span class="icon i-search" aria-hidden="true"></span>检索</button>
         </div>
-        <p data-topic-hint hidden>按中英文相关术语匹配论文题名，可再用关键词或年份缩小范围。</p>
-      </nav>
-      <div class="filters">
-        <label>成果类型 <select name="type"><option value="">全部类型</option><option value="PAPER">论文</option><option value="PATENT">授权专利</option><option value="PROJECT">科研项目</option><option value="AWARD">获奖成果</option></select></label>
-        <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>
-        <label>排序 <select name="sort"><option value="relevance">相关度</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
-        <label>每页 <select name="size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
-        <button class="reset-button" type="button" data-reset-search>重置</button>
-      </div>
-      <details class="advanced" id="advanced-search">
-        <summary>更多筛选</summary>
-        <div class="filters">
-          <label>布尔表达式 <input name="booleanQuery" maxlength="500" aria-describedby="boolean-search-help" placeholder='"software testing" AND NOT Android'></label>
-          <label><input type="checkbox" name="openFulltext"> 有免费全文直达链接</label>
-          <label>CCF 软件工程期刊 <select name="ccfTier"><option value="">全部类别</option><option value="A">A 类</option><option value="B">B 类</option><option value="C">C 类</option></select></label>
-        </div>
-        <small id="boolean-search-help">支持 AND、OR、NOT、括号和英文双引号。短语按题名和摘要匹配。</small>
-        <div class="filters">
-          <label>数据目录 <select name="dataset"><option value="real">真实数据</option><option value="demo">演示数据</option></select></label>
-          <label>历史署名机构 <select name="institution"><option value="">全部机构</option></select></label>
-          <label>研究领域 <input name="field" list="field-names" maxlength="100" placeholder="领域名称"></label><datalist id="field-names"></datalist>
-          <label>学者编号 <input name="scholar" maxlength="80" placeholder="如学者详情中的编号"></label>
-          <label>发表载体 <input name="venue" maxlength="300" placeholder="期刊或会议"></label>
-          <label>出版商 <input name="publisher" maxlength="200"></label>
-          <label>开放获取 <select name="oa"><option value="">全部状态</option><option value="OPEN">已知开放</option><option value="NOT_FOUND">未发现</option><option value="UNKNOWN">未知</option></select></label>
-          <label><input type="checkbox" name="excludeRetracted">排除已撤回成果</label>
-        </div>
-        <small id="reference-status" role="status"></small>
-        <details class="advanced">
-          <summary>组合筛选与类型专属字段</summary>
-          <div class="filters" id="desktop-filters"></div>
-        </details>
-      </details>
-    </form>
-    <section data-section="catalog" aria-labelledby="results-heading">
-      <header class="section-heading"><div><h2 id="results-heading">检索结果</h2><span id="result-summary" role="status"></span></div><span class="catalog-label"><i></i><span data-dataset-label></span><span aria-hidden="true"> / </span><span data-revision-label></span></span></header>
-      <div id="results" aria-live="polite"></div><nav id="pagination" aria-label="结果分页"></nav>
-      <details class="advanced" id="external-search">
-        <summary>扩展数据源 · 中文问题找论文</summary>
-        <form id="external-search-form" class="search-panel" aria-label="扩展数据源检索">
-          <div class="filters">
-            <label>研究问题 <input name="problem" type="search" maxlength="500" required placeholder="如何用变异测试评估 Java 单元测试？"></label>
-            <label>检索方式 <select name="mode"><option value="semantic">语义检索</option><option value="keyword">关键词检索</option></select></label>
-            <label><input type="checkbox" name="arxiv" checked> 同时查 arXiv</label>
-            <label><input type="checkbox" name="openFulltext"> 仅显示有免费全文的外部结果</label>
-            <button class="primary-button" type="submit">查找外部论文</button>
+        <nav class="topic-search" data-section="catalog" aria-labelledby="topic-search-heading">
+          <h2 id="topic-search-heading">研究主题</h2>
+          <div class="topic-links" id="topics">
+            <a data-topic="artificial-intelligence" data-route href="?topic=artificial-intelligence&amp;sort=year">人工智能</a>
+            <a data-topic="software-testing" data-route href="?topic=software-testing&amp;sort=year">软件测试</a>
+            <a data-topic="software-architecture" data-route href="?topic=software-architecture&amp;sort=year">软件架构</a>
+            <a data-topic="cybersecurity" data-route href="?topic=cybersecurity&amp;sort=year">信息安全</a>
+            <a data-topic="data-mining" data-route href="?topic=data-mining&amp;sort=year">数据挖掘</a>
+            <a data-topic="human-computer-interaction" data-route href="?topic=human-computer-interaction&amp;sort=year">人机交互</a>
+            <a data-topic="distributed-systems" data-route href="?topic=distributed-systems&amp;sort=year">分布式与云计算</a>
+            <a data-topic="databases" data-route href="?topic=databases&amp;sort=year">数据库</a>
           </div>
-          <div id="external-expansions" class="filters" aria-label="可选扩展词"></div>
-          <small>问题会发送到所选数据源。OpenAlex 查询使用服务器的 API 额度。</small>
+          <button class="more-topics" type="button" aria-controls="topics" aria-expanded="false">更多</button>
+        </nav>
+        <div class="topic-hint" data-section="catalog">
+          <a data-clear-topic data-route href="./" hidden>清除主题</a>
+          <p data-topic-hint hidden>按中英文相关术语匹配论文题名，可再用关键词或年份缩小范围。</p>
+        </div>
+      </div>
+      <div class="filter-strip">
+        <form id="search-form">
+          <div class="filters primary-filters">
+            <fieldset class="year-range"><legend class="sr-only">成果年份</legend><label><span class="icon i-calendar" aria-hidden="true"></span>年份 <input name="fromYear" type="number" min="1000" max="2200" placeholder="起始年" aria-label="起始年份"></label><span aria-hidden="true">—</span><input name="toYear" type="number" min="1000" max="2200" placeholder="结束年" aria-label="结束年份"></fieldset>
+            <label class="sort-by"><span class="sr-only">排序</span><span class="icon i-sort" aria-hidden="true"></span><select name="sort"><option value="relevance">相关度排序</option><option value="year">年份从新到旧</option><option value="year_asc">年份从旧到新</option><option value="citations">引用次数</option><option value="title">题名顺序</option></select></label>
+            <label>每页 <select name="size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
+            <button class="reset-button" type="button" data-reset-search><span class="icon i-reset" aria-hidden="true"></span>重置</button>
+          </div>
+          <details class="advanced" id="advanced-search">
+            <summary><span class="icon i-filter" aria-hidden="true"></span>更多筛选</summary>
+            <div class="filter-content">
+              <h2>论文与开放获取</h2>
+              <div class="filters">
+                <label>布尔表达式 <input name="booleanQuery" maxlength="500" aria-describedby="boolean-search-help" placeholder='"software testing" AND NOT Android'></label>
+                <label><input type="checkbox" name="openFulltext"> 有免费全文直达链接</label>
+                <label>CCF 软件工程期刊 <select name="ccfTier"><option value="">全部类别</option><option value="A">A 类</option><option value="B">B 类</option><option value="C">C 类</option></select></label>
+                <label hidden>JCR 分区 <select name="jcr"><option value="">全部分区</option></select></label>
+                <label hidden>中科院分区 <select name="cas"><option value="">全部分区</option></select></label>
+              </div>
+              <small id="boolean-search-help">支持 AND、OR、NOT、括号和英文双引号。短语按题名和摘要匹配。</small>
+              <h2>作者与出版信息</h2>
+              <div class="filters">
+                <label>数据目录 <select name="dataset"><option value="real">真实数据</option><option value="demo">演示数据</option></select></label>
+                <label>作者姓名 <input name="author" maxlength="200" placeholder="支持部分姓名"></label>
+                <label>来源机构 <input name="sourceInstitution" list="source-institutions" maxlength="300" placeholder="按论文署名机构筛选"></label><datalist id="source-institutions"></datalist>
+                <label>历史署名机构 <select name="institution"><option value="">全部机构</option></select></label>
+                <label>研究领域 <input name="field" list="field-names" maxlength="100" placeholder="领域名称"></label><datalist id="field-names"></datalist>
+                <label>学者编号 <input name="scholar" maxlength="80" placeholder="如学者详情中的编号"></label>
+                <label>发表载体 <input name="venue" maxlength="300" placeholder="期刊或会议"></label>
+                <label>出版商 <input name="publisher" maxlength="200"></label>
+                <label>开放获取 <select name="oa"><option value="">全部状态</option><option value="OPEN">已知开放</option><option value="NOT_FOUND">未发现</option><option value="UNKNOWN">未知</option></select></label>
+                <label><input type="checkbox" name="excludeRetracted">排除已撤回成果</label>
+              </div>
+              <small id="reference-status" role="status"></small>
+              <details class="advanced">
+                <summary>组合筛选与类型专属字段</summary>
+                <div class="filters" id="desktop-filters"></div>
+              </details>
+              <div class="filter-actions">
+                <button type="button" class="secondary-button" data-fold>收起</button>
+                <button type="submit" class="primary-button">应用筛选</button>
+              </div>
+            </div>
+          </details>
         </form>
-        <p id="external-search-status" role="status"></p>
-        <ol id="external-search-results" class="result-list" aria-label="外部论文结果"></ol>
-      </details>
-    </section>
+        <details class="advanced" id="external-search" data-section="catalog">
+          <summary><span class="icon i-globe" aria-hidden="true"></span>跨库检索</summary>
+          <div class="filter-content">
+            <h2>跨库检索</h2>
+            <form id="external-search-form" class="search-panel" aria-label="扩展数据源检索">
+              <div class="filters">
+                <label>研究问题 <input name="problem" type="search" maxlength="500" required placeholder="如何用变异测试评估 Java 单元测试？"></label>
+                <label>检索方式 <select name="mode"><option value="semantic">语义检索</option><option value="keyword">关键词检索</option></select></label>
+                <label><input type="checkbox" name="arxiv" checked> 同时查 arXiv</label>
+                <label><input type="checkbox" name="openFulltext"> 仅显示有免费全文的外部结果</label>
+                <button class="primary-button" type="submit">查找外部论文</button>
+              </div>
+              <div id="external-expansions" class="filters" aria-label="可选扩展词"></div>
+              <small>问题会发送到所选数据源。OpenAlex 查询使用服务器的 API 额度。</small>
+            </form>
+            <p id="external-search-status" role="status"></p>
+            <ol id="external-search-results" class="result-list" aria-label="外部论文结果"></ol>
+          </div>
+        </details>
+        <button id="apply-changes" type="submit" form="search-form" class="primary-button" hidden>应用更改</button>
+        <div id="applied-filters" role="group" aria-label="已应用的筛选条件" hidden></div>
+      </div>
+    </div>
+    <div data-section="catalog" class="catalog-layout">
+      <section class="catalog-feed" aria-labelledby="results-heading">
+        <header class="section-heading"><h2 id="results-heading" tabindex="-1">检索结果</h2><div id="result-summary" role="status"></div><a class="jump-trends" href="#trends">下载榜与热词</a><span class="catalog-label"><i></i><span data-dataset-label></span><span aria-hidden="true"> / </span><span data-revision-label></span></span></header>
+        <div id="results" aria-live="polite"></div><nav id="pagination" aria-label="结果分页"></nav>
+      </section>
+      <aside class="catalog-rail">
+        <section id="trends" class="trends" tabindex="-1" aria-label="站内热榜"></section>
+        <a class="jump-trends" href="#results-heading">返回检索结果</a>
+        <nav class="shelf" aria-label="个人文献库">
+          <h2>我的文献库</h2>
+          <a href="account.html#library">收藏与标签</a>
+          <a href="account.html#reading">继续阅读</a>
+          <a href="account.html#searches">检索历史</a>
+        </nav>
+      </aside>
+    </div>
     <section data-section="statistics" hidden aria-labelledby="stats-heading">
       <header class="section-heading"><div><h1 id="stats-heading">数据统计</h1></div><span class="catalog-label"><i></i><span data-dataset-label></span> / <span data-revision-label></span></span></header>
       <div id="statistics" aria-live="polite"></div>
     </section>
     <section data-section="detail" hidden aria-label="成果详情"><div id="detail" aria-live="polite"></div></section>
+    <button id="back-top" type="button" aria-label="返回顶部" hidden><span class="icon i-up" aria-hidden="true"></span></button>
     <noscript>请在浏览器中启用 JavaScript 以查询学术成果。</noscript>
   </main>
   <footer class="site-footer"><span>学术成果检索与分享平台</span><a href="directory.html?view=resolve">DOI 解析</a><a href="directory.html?view=feedback">数据反馈</a><a href="account.html">登录与申报</a></footer>
