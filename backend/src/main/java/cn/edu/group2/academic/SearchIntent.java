@@ -69,7 +69,7 @@ class SearchIntent {
                     Object value=map.get(key);
                     if(map.containsKey(key)) {
                         if(key.equals("type")?!(value instanceof String):!(value instanceof Integer)) throw new IllegalArgumentException();
-                        if((filters.containsKey(key)||!key.equals("type"))&&!value.equals(filters.get(key))) throw new IllegalArgumentException();
+                        if(!value.equals(filters.get(key))) throw new IllegalArgumentException();
                         model.put(key,value);
                     } else if(filters.containsKey(key)) model.put(key,filters.get(key));
                 }

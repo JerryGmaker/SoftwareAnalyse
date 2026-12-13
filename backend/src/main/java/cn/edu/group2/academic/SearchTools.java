@@ -115,7 +115,9 @@ class SearchTools {
         return Map.of("revision",initial.revision(),"options",options);
     }
 
-    record DoiSet(String dataset,Long revision,List<String> dois) {}
+    record DoiSet(String dataset,Long revision,List<String> dois,List<String> titles) {
+        DoiSet(String dataset,Long revision,List<String> dois) { this(dataset,revision,dois,null); }
+    }
     @PostMapping("/local-matches")
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object matches(@RequestBody DoiSet body) {
@@ -127,7 +129,26 @@ class SearchTools {
             String doi=ImportService.normalizeDoi(raw);
             if(doi!=null) ids.add(doi);
         }
-        return Map.of("revision",scope.revision(),"matches",papers.local(ids,scope.dataset().equals("demo"),scope.revision()));
+        var titles=new LinkedHashSet<String>();
+        if(body.titles()!=null) {
+            if(body.titles().size()>24) throw ApiException.bad("单次最多核对 24 个题名");
+            for(var title:body.titles()) {
+                if(title==null || title.length()>500 || title.codePoints().anyMatch(Character::isISOControl))
+                    throw ApiException.bad("请提供不超过 500 字的单行题名");
+                if(!title.isBlank()) titles.add(title.strip().toLowerCase(Locale.ROOT));
+            }
+        }
+        // Title equality can only suggest a duplicate. Never collapse two records on this signal.
+        List<Map<String,Object>> candidates=List.of();
+        if(!titles.isEmpty()) {
+            var filter=catalog.filter(scope);
+            var args=new ArrayList<>(filter.args());args.addAll(titles);
+            candidates=db.rows("SELECT w.id,w.title,w.doi FROM work_revision w WHERE w.type='PAPER' AND "+
+                filter.sql()+" AND LOWER(TRIM(w.title)) IN ("+String.join(",",Collections.nCopies(titles.size(),"?"))+
+                ") ORDER BY w.id LIMIT 48",args.toArray());
+        }
+        return Map.of("revision",scope.revision(),"matches",papers.local(ids,scope.dataset().equals("demo"),scope.revision()),
+            "titleMatches",candidates);
     }
 
     @PostMapping(value="/pdf-candidate",consumes="application/pdf")

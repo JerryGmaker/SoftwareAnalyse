@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const {root,dataset,panel,muted,el,field,row,button,primary,query,api,nav,choose,val,link,msg,url,paper}=Hub;
-  const fields={question:'研究问题',contribution:'贡献',method:'方法',dataset:'数据集',baseline:'基线',metrics:'指标与结果',limitations:'局限'};
+  const fields={question:'研究问题',contribution:'贡献',method:'方法',dataset:'数据集',sample:'样本',conditions:'实验条件',baseline:'基线',openSource:'开源状态',metrics:'指标与结果',limitations:'局限'};
   const states={QUEUED:'待处理',RUNNING:'正在研读',REVIEW:'待核对',PAUSED:'暂停',FAILED:'未完成',CANCELLED:'已取消',DONE:'已完成'};
   const path='me/studies';
   const project=query.get('id');
@@ -37,6 +37,7 @@
       const candidates=new Map(),sources=new Map();
       function add(work,source){
         if(!work?.id||work.lifecycleState==='RETRACTED'||(a&&!(work.year>=Number(a)))||(b&&!(work.year&&work.year<=Number(b))))return;
+        if(!candidates.has(work.id)&&candidates.size>=100)return;
         candidates.set(work.id,work);
         const set=sources.get(work.id)||new Set();set.add(source);sources.set(work.id,set);
       }
@@ -74,21 +75,48 @@
       }
       if(current!==epoch)return;
       const box=panel('核对候选 · '+candidates.size+' 篇',muted('先挑选 1 到 20 篇进入下一轮。下一步可记录排除理由。'));
-      const choices=[];
-      for(const [id,w] of candidates){
-        const chosen=tick([...sources.get(id)].join(' / '),choices.length<20);
-        box.append(row(chosen,paper(w,dataset,data.revision)));
-        choices.push({id,chosen});
+      const choices=[], options=el('div',null,'hub-stack');
+      const extra=field('补充候选的题名或 DOI','','text',300);
+      const status=muted('仅添加当前年份范围和目录版本中的论文，候选最多 100 篇。');
+      function renderChoices(){
+        const prior=new Map(choices.map(c=>[c.id,c.chosen.input.checked]));
+        choices.length=0;options.replaceChildren();
+        for(const [id,w] of candidates){
+          const chosen=tick([...sources.get(id)].join(' / '),prior.get(id)??(choices.length<20));
+          options.append(row(chosen,paper(w,dataset,data.revision)));
+          choices.push({id,chosen});
+        }
+        box.querySelector('h2').textContent='核对候选 · '+choices.length+' 篇';
       }
-      if(choices.length)box.append(primary('进入纳排核对',()=>{
+      renderChoices();
+      const hits=el('div',null,'hub-stack');
+      let lookup=0;
+      extra.input.oninput=()=>{lookup++;hits.replaceChildren()};
+      box.append(options,extra,row(button('查找补充论文',async()=>{
+        if(!val(extra))throw Error('请先输入题名或 DOI。');
+        const stamp=++lookup;
+        const res=await api('works?'+new URLSearchParams({...params,q:val(extra),revision:data.revision,size:10}),'GET',undefined,true);
+        if(stamp!==lookup||current!==epoch)return;
+        hits.replaceChildren();
+        for(const w of res.items){
+          const addOne=button('添加候选',()=>{
+            if(candidates.size>=100)throw Error('候选已达 100 篇。');
+            add(w,'手动补充');renderChoices();addOne.replaceWith(muted('已添加'));status.textContent='已添加，进入下一步前请核对勾选。';
+          });
+          addOne.disabled=candidates.has(w.id);
+          hits.append(row(paper(w,dataset,data.revision),addOne));
+        }
+        status.textContent=res.items.length?'仅显示前 10 条，已在候选中的论文不能重复添加。':'未找到匹配论文，请检查题名、年份与 DOI。';
+      }),status),hits);
+      box.append(primary('进入纳排核对',()=>{
         const selection=choices.filter(s=>s.chosen.input.checked).map(s=>s.id);
         if(!selection.length||selection.length>20)throw Error('请选择 1 至 20 篇论文。');
-        const context={revision:data.revision,ids:selection,question:val(research)||term,
+        const context={revision:data.revision,ids:choices.map(s=>s.id),selection,question:val(research)||term,
           plan:[term,(a||'不限')+' 至 '+(b||'不限'),trace,val(rules)].join('\n')};
         host.replaceChildren();
         return plan(config,host,context);
       }));
-      else box.append(muted('没有匹配的候选。可调整时间范围或缩短主题词后重试。'));
+
       results.append(box);
       if(details.length)results.append(panel('未匹配站内题录 · '+details.length,muted('以下仅供人工核查，不能作为已阅读证据。'),...details));
     }));
@@ -98,7 +126,7 @@
     const ids=context?.ids||Hub.ids, revision=context?.revision??Hub.revision;
     if(!ids.length)return discovery(config,host);
     const all=await api('works/selection','POST',{dataset,revision,workIds:ids},true);
-    if(ids.length>20 || all.length!==ids.length)throw Error('请分批选取最多 20 篇未合并的论文。');
+    if(all.length!==ids.length)throw Error('选集已变更，请核对后重新选择。');
     const question=field('研究问题',context?.question||query.get('q')||'这些论文采用了哪些方法？结论是否一致？','text',500);
     const plan=field('问题拆分、研究时间、来源与纳排条件',context?.plan||'对比研究方法、实验指标、局限和结论。仅检查所选目录中的公开摘要。','area',3000);
     const mode=choose('处理方式',config.modelAvailable?{extract:'本地摘要摘录', 'translate-zh':'模型辅助 · 译为中文','translate-en':'模型辅助 · 译为英文'}:{extract:'本地摘要摘录'});
@@ -106,12 +134,12 @@
     consent.hidden=true;
     mode.input.onchange=()=>{consent.hidden=val(mode)==='extract';consent.input.checked=false};
     const form=panel('确认研读计划',muted((dataset==='demo'?'演示数据':'真实数据')+' · R'+revision+' · 仅使用题录和摘要，私人笔记与附件不会发送给模型。'),
-      question,plan,mode,consent,muted(config.modelAvailable?'每次只处理一篇，上限 '+config.maxCalls+' 次模型请求。可随时暂停。':'未配置研读模型。可用原文摘录、关键词匹配与人工比较。'));
+      question,plan,mode,consent,muted(config.modelAvailable?'每次只处理一篇，上限 '+config.maxCalls+ ' 次模型请求。'+(config.callPriceFen?'每次按 '+config.callPriceFen+' 分预留，任务预算 '+config.budgetFen+' 分，实际费用以服务商为准。':'未设置单价，仅限制请求次数。'):'未配置研读模型。可用原文摘录、关键词匹配与人工比较。'));
     const choices=[];
     for(const work of all){
-      const use=tick('纳入',work.type==='PAPER');
+      const use=tick('纳入',work.type==='PAPER'&&(context?context.selection.includes(work.id):choices.length<20));
       use.input.disabled=work.type!=='PAPER';
-      const why=field('排除理由',use.input.checked?'':'非论文记录','text',300);
+      const why=field('排除理由',work.type==='PAPER'?'':'非论文记录','text',300);
       why.hidden=use.input.checked;
       use.input.onchange=()=>{why.hidden=use.input.checked};
       choices.push({work,use,why});
@@ -123,7 +151,7 @@
     const create=primary('确认纳排并创建任务',async()=>{
       const workIds=choices.filter(r=>r.use.input.checked).map(r=>r.work.id);
       const excluded=Object.fromEntries(choices.filter(r=>!r.use.input.checked).map(r=>[r.work.id,val(r.why)]));
-      if(!workIds.length || Object.values(excluded).some(x=>!x))throw Error('至少纳入一篇论文，并填写每篇排除理由。');
+      if(!workIds.length || workIds.length>20 || Object.values(excluded).some(x=>!x))throw Error('请纳入 1 至 20 篇论文，并填写每篇排除理由。');
       const response=await api(path,'POST',{question:val(question),plan:val(plan),dataset,revision,workIds,excluded,
         mode:val(mode),consent:consent.input.checked});
       location.replace(url('study.html',{id:response.id}));
@@ -147,6 +175,7 @@
     const original=el('details');
     original.append(el('summary',work.truncated?'查看摘要前 8,000 字':'查看作者摘要'),el('blockquote',work.abstractText||'未收录摘要'));
     box.append(original);
+    if(work.directions?.length)box.append(muted('研究方向 · '+work.directions.join('、')));
     if(work.keywords?.length)box.append(muted('来源关键词 · '+work.keywords.join('、')));
     const matched=el('blockquote',work.quote || '摘要没有提供足够依据，无法判断。');
     box.append(el('h3',work.mode==='extract'?'与问题相关的摘要原句':'回答与证据'),matched);
@@ -159,9 +188,10 @@
     const group=el('div',null,'hub-stack');
     const map={};
     for(const [key,label] of Object.entries(fields)){
-      const edit=field(label,work.fields[key],'area',1000);
+      const edit=field(label,work.corrections?.[key]??work.fields[key],'area',1000);
       edit.input.placeholder='未知';
       map[key]=edit;group.append(edit);
+      if(work.fields[key])group.append(muted('作者原句 · 摘要第 '+(work.positions?.[key]||work.abstractText.indexOf(work.fields[key])+1)+' 字起'),el('blockquote',work.fields[key]));
     }
     edits[work.id]=map;
     correction.append(group);
@@ -171,19 +201,27 @@
   function review(d,edit){
     const source=d.evidence.map((item,i)=>'['+(i+1)+'] '+item.title+' · R'+item.revision+' · '+new URL(url('./',{dataset:d.dataset,work:item.id,revision:item.revision}),location.href).href);
     const text=['# '+d.question,'## 研读范围',d.plan,'仅依据公开摘要，未读取论文全文。'];
-    const timeline=new Map();
+    const timeline=new Map(),topics=new Map();
+    const excerpt=s=>s.length>185?s.slice(0,185)+'…':s;
     for(const [i,item] of d.evidence.entries()){
       const year=d.papers.find(p=>p.id===item.id)?.year||'缺年';
-      const line='['+(i+1)+'] '+(val(edit[item.id].method)||'方法不详')+' · '+(val(edit[item.id].metrics)||'未提供可核查结果');
+      const line='['+(i+1)+'] '+excerpt(val(edit[item.id].method)||'方法不详')+' · '+excerpt(val(edit[item.id].metrics)||'未提供可核查结果');
+      const subjects=item.directions?.length?item.directions:item.keywords;
+      for(const t of (subjects?.length?subjects:['方向未知']).slice(0,3)){
+        const topic=String(t).slice(0,50);
+        topics.set(topic,[...(topics.get(topic)||[]),'['+(i+1)+'] '+year]);
+      }
       timeline.set(year,[...(timeline.get(year)||[]),line]);
     }
+    text.push('## 主题与年份','仅统计已核对的选集，不能据此推断领域整体趋势。较长的字段仅展示节选。');
+    for(const [topic,refs] of topics)text.push('### '+topic+'（'+refs.length+' 篇）',refs.sort().join(' · '));
     text.push('## 研究路线与年份分布');
     for(const year of [...timeline.keys()].sort())text.push('### '+year+'（'+timeline.get(year).length+' 篇）',...timeline.get(year));
     for(const [key,label] of Object.entries(fields)){
       text.push('## '+label);
       const groups=new Map();
       for(const [i,item] of d.evidence.entries()){
-        const value=val(edit[item.id][key]);
+        const value=excerpt(val(edit[item.id][key]));
         if(value)groups.set(value,[...(groups.get(value)||[]),i+1]);
         else text.push('['+(i+1)+'] 未提取到证据。');
       }
@@ -205,9 +243,17 @@
     const regen=button('按修订字段重新生成',()=>{
       if(confirm('将替换当前草稿，是否继续？'))report.input.value=review(d,edits);
     });
+    const corrections=()=>Object.fromEntries(d.evidence.map(w=>[w.id,Object.fromEntries(
+      Object.entries(edits[w.id]).map(([k,v])=>[k,val(v)]).filter(([k,v])=>v!==(w.fields[k]||'')))]));
+    const persist=button('保存字段修订',async()=>{
+      const saved=await api(path+'/'+d.id,'POST',{action:'CORRECT',version:d.version,corrections:corrections()});
+      d.version=saved.version;
+      msg('字段修订已保存，草稿保持不变。');
+    });
     const save=primary('保存到私人空间',async()=>{
       if(!val(report))throw Error('请填写报告');
-      await api(path+'/'+d.id,'POST',{action:'SAVE',version:d.version,report:val(report)});
+      if(val(report).length>64000)throw Error('草稿超过 64000 字，请缩短后保存。');
+      await api(path+'/'+d.id,'POST',{action:'SAVE',version:d.version,report:val(report),corrections:corrections()});
       await openProject();
       msg('报告已保存。');
     });
@@ -221,9 +267,9 @@
         ids,edits:Object.fromEntries(d.evidence.map(w=>[w.id,editsFor(w)]))});
       msg('比较表已存入工作台。');
     });
-    const actions=row(regen,save,button('下载 Markdown',()=>write('文献综述',val(report))));
+    const actions=row(persist,regen,save,button('下载 Markdown',()=>write('文献综述',val(report))));
     if(d.evidence.length>=2&&d.evidence.length<=10)actions.append(compare,link('打开比较表',url('account.html',{dataset:d.dataset})+'#compare','page-link'));
-    return panel('综述与对照',muted('核对每篇提取字段后可重新生成草稿。修改字段仅用于生成草稿和写入比较表，保留原始摘录。'),report,actions);
+    return panel('综述与对照',muted('核对每篇提取字段后可重新生成草稿。修订与原始摘录分开保存。保存草稿时也会保存修订。'),report,actions);
   }
   let host;
   async function openProject(){
@@ -231,7 +277,7 @@
     const d=await api(endpoint);
     nav(d.dataset);
     const progress=muted('');
-    function show(s){progress.textContent=states[s.state]+' · '+s.nextItem+' / '+s.total+' 篇 · '+s.engine+' · 模型调用 '+s.modelCalls+' 次'}
+    function show(s){progress.textContent=states[s.state]+' · '+s.nextItem+' / '+s.total+' 篇 · '+s.engine+' · 模型调用 '+s.modelCalls+' 次'+(s.callLimit?' / '+s.callLimit+' 次':'')+(s.callPriceFen?' · 已预留 '+s.modelCalls*s.callPriceFen+' / '+s.budgetFen+' 分':'')}
     show(d);
     let stopped=false;
     const controls=row();
@@ -273,13 +319,18 @@
       location.replace(url('study.html'));
     }));
     const info=panel(d.question,progress,el('p',d.plan,'hub-copy'),controls);
+    if(d.snapshotWarning)info.append(el('p',d.snapshotWarning,'hub-alert'));
     if(d.lastError)info.append(el('p',d.lastError,'hub-alert'));
     if(actions.includes(d.state))info.append(muted('处理时请保持页面打开。若离开后进度停在「正在研读」，可暂停并继续。'));
     const list=el('details');
     list.append(el('summary','核对纳排记录 · 目录 R'+d.catalogRevision));
-    for(const w of d.papers)list.append(paper(w,d.dataset,d.catalogRevision));
+    for(const w of d.papers)list.append(paper(w,d.dataset,d.snapshotWarning?w.revision:d.catalogRevision));
     for(const [id,reason] of Object.entries(d.excluded))list.append(muted('已排除 '+id+' · '+reason));
-    info.append(list);
+    info.append(list,button('下载纳排记录',()=>{
+      const manifest={question:d.question,plan:d.plan,dataset:d.dataset,revision:d.catalogRevision,
+        selected:d.selected,excluded:d.excluded,engine:d.engine,modelCalls:d.modelCalls};
+      PaperTools.save(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}),'研读选集.json');
+    }));
     const items=d.papers.filter(w=>!w.unavailable);
     if(items.length)info.append(row(muted('导出可用题录与参考文献'),PaperTools.exportBar(items)));
     const edits={};

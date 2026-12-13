@@ -1,15 +1,16 @@
 package cn.edu.group2.academic;
 
 import java.net.*;
-import java.net.http.*;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.*;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.ObjectMapper;
 
@@ -19,14 +20,17 @@ public class ResearchCard {
     private final AuthService auth;
     private final Db db;
     private final ObjectMapper json;
+    private final OrcidTransport transport;
+    private final TransactionTemplate tx;
     private final String clientId,secret,callback,endpoint;
     private static final Set<String> FIELDS=Set.of("avatar","aliases","education","employment","interests","github","affiliation");
     private static final Set<String> STANDARD=Set.of("aboutMe","websites","orcid","verifiedOrcid");
-    ResearchCard(AuthService auth,Db db,ObjectMapper json,Environment env) {
+    ResearchCard(AuthService auth,Db db,ObjectMapper json,Environment env,OrcidTransport transport,TransactionTemplate tx) {
         this.auth=auth;this.db=db;this.json=json;
+        this.transport=transport;this.tx=tx;
         clientId=env.getProperty("APP_ORCID_CLIENT_ID","");
         secret=env.getProperty("APP_ORCID_CLIENT_SECRET","");
-        callback=env.getProperty("APP_PUBLIC_ORIGIN","")+"/api/web/account.html";
+        callback=env.getProperty("APP_PUBLIC_ORIGIN","").strip().replaceFirst("/+$","")+"/api/web/account.html";
         endpoint=env.getProperty("APP_ORCID_SANDBOX",Boolean.class,false)?"https://sandbox.orcid.org":"https://orcid.org";
     }
     private boolean configured() { return !clientId.isBlank()&&!secret.isBlank()&&callback.startsWith("https://"); }
@@ -39,6 +43,7 @@ public class ResearchCard {
     Object start(HttpServletRequest request) {
         var user=auth.require(request).id();
         if (!configured()) throw ApiException.bad("尚未配置 ORCID 授权，请使用平台核验");
+        db.one("SELECT id FROM app_user WHERE id=? AND closed_at IS NULL FOR UPDATE",user);
         String state=auth.newToken();
         db.update("DELETE FROM desk_challenge WHERE user_id=? AND purpose='ORCID'",user);
         db.update("INSERT INTO desk_challenge(token_hash,user_id,purpose,destination,issued_at,expires_at) VALUES(?,?,'ORCID','',?,?)",
@@ -53,28 +58,30 @@ public class ResearchCard {
             AuthService.hash(body.state()),user,Db.now())==0) throw ApiException.bad("授权已失效，请重新发起");
         String orcid;
         try {
-            var post=HttpRequest.newBuilder(URI.create(endpoint+"/oauth/token")).timeout(Duration.ofSeconds(10))
-                .header("Content-Type","application/x-www-form-urlencoded").header("Accept","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("client_id="+encode(clientId)+"&client_secret="+encode(secret)+
-                    "&grant_type=authorization_code&code="+encode(body.code())+"&redirect_uri="+encode(callback))).build();
-            try (var client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
-                var response=client.send(post,HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode()!=200) throw ApiException.bad("授权失败");
-                orcid=ProfileService.normalizeOrcid(json.readTree(response.body()).path("orcid").asText(""));
-                if (orcid.isBlank()) throw ApiException.bad("未获得 ORCID");
-            }
+            String response=transport.exchange(endpoint,"client_id="+encode(clientId)+"&client_secret="+encode(secret)+
+                "&grant_type=authorization_code&code="+encode(body.code())+"&redirect_uri="+encode(callback));
+            orcid=ProfileService.normalizeOrcid(json.readTree(response).path("orcid").asText(""));
+            if (orcid.isBlank()) throw ApiException.bad("未获得 ORCID");
         } catch(Exception error) {
             if (error instanceof InterruptedException) Thread.currentThread().interrupt();
             throw ApiException.bad("未取得有效 ORCID，请重新授权");
         }
-        if (db.count("SELECT COUNT(*) FROM desk_identity WHERE user_id=? OR orcid=?",user,orcid)>0)
+        try {
+            // Don't hold a transaction across the provider call. Recheck the account after it returns.
+            tx.executeWithoutResult(status -> {
+                db.one("SELECT id FROM app_user WHERE id=? AND closed_at IS NULL FOR UPDATE",user);
+                db.update("INSERT INTO desk_identity(user_id,orcid,bound_at) VALUES(?,?,?)",user,orcid,Db.now());
+            });
+        } catch (DuplicateKeyException ex) {
             throw ApiException.conflict("已有绑定，请先解绑或通过我的反馈提交申诉");
-        db.update("INSERT INTO desk_identity(user_id,orcid,bound_at) SELECT id,?,? FROM app_user WHERE id=? AND closed_at IS NULL",orcid,Db.now(),user);
+        }
         return Map.of("orcid",orcid);
     }
-    @DeleteMapping("/me/orcid")
+    @DeleteMapping("/me/orcid") @Transactional
     Object unlink(HttpServletRequest request) {
         String user=auth.require(request).id();
+        db.one("SELECT id FROM app_user WHERE id=? AND closed_at IS NULL FOR UPDATE",user);
+        db.update("DELETE FROM desk_challenge WHERE user_id=? AND purpose='ORCID'",user);
         db.update("DELETE FROM desk_identity WHERE user_id=?",user);
         return Map.of("ok",true);
     }
@@ -120,7 +127,8 @@ public class ResearchCard {
     }
     @GetMapping("/research-card/{id}")
     @Transactional(readOnly=true)
-    Object card(@PathVariable String id) {
+    Object card(@PathVariable String id,HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
         var row=db.one("""
             SELECT p.user_id,s.id,s.name,s.simulated,u.about_me,u.orcid,u.websites_json FROM portal_binding p
               JOIN scholar s ON s.id=p.scholar_id JOIN app_user u ON u.id=p.user_id
@@ -145,6 +153,11 @@ public class ResearchCard {
             ORDER BY w.year DESC,w.revision DESC
             """,user,id,row.get("simulated"));
         for (var work:works) work.put("pinned",((List<?>)settings.get("pinned")).contains(work.get("id")));
+        var subjects=db.rows("""
+            SELECT f.work_id,f.field_name FROM outcome_binding b JOIN work w ON w.id=b.work_id
+              JOIN work_field f ON f.work_id=w.id WHERE b.user_id=? AND b.scholar_id=? AND w.simulated=?
+              AND w.lifecycle_state='ACTIVE' ORDER BY f.field_name,f.work_id
+            """,user,id,row.get("simulated"));
         var people=db.rows("""
             SELECT c.scholar_id,c.name,COUNT(DISTINCT c.work_id) AS total FROM outcome_binding b JOIN work w ON w.id=b.work_id
               JOIN contributor c ON c.work_id=w.id WHERE b.user_id=? AND b.scholar_id=? AND w.simulated=?
@@ -166,6 +179,6 @@ public class ResearchCard {
             ORDER BY observed.revision DESC,observed.id LIMIT 20
             """,user,id,row.get("simulated"));
         return Map.of("id",id,"name",row.get("name"),"simulated",row.get("simulated"),"fields",fields,
-            "works",works,"people",people,"citationChanges",changes);
+            "works",works,"subjects",subjects,"people",people,"citationChanges",changes);
     }
 }

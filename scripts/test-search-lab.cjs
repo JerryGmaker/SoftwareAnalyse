@@ -25,6 +25,12 @@ async function run(page) {
       const n=++externalCalls;
       if(n===1) await new Promise(resolve=>setTimeout(resolve,10000));
       if(n===2) return route.fulfill({status:504,json:{message:'来源超时'}});
+      if(n===4) return route.fulfill({json:{
+        items:[null,'10.11111/distinct'].map(doi=>({
+          title:'软件缺陷预测中的代码审查 · 2025（课程模拟）',doi,
+          versions:[{source:'fixture',url:'https://example.org/demo'}]
+        })),sources:{arXiv:'OK',OpenAlex:'OK'}
+      }});
       return route.fulfill({json:{
         items:[{title:'test '+n,doi:localDoi,versions:[{source:'fixture',url:'https://example.org/demo'}]}],
         sources:{arXiv:'LIMITED',OpenAlex:'OK'}
@@ -65,6 +71,9 @@ async function run(page) {
   assert.equal(await modal.locator('[name=intent-to]').inputValue(),'2025');
   assert.equal(await modal.locator('[name=intent-type]').inputValue(),'PAPER');
   assert.match(await modal.innerText(),/开源代码暂无可靠筛选依据/);
+  await modal.locator('input').first().fill('机器学习');
+  assert.equal(await find('移除扩展词 '+english).count(),0);
+  await modal.locator('input').first().fill(term);
   await find('移除扩展词 '+english).click();
   await find('关闭').click();
   await page.locator('#search-intent').click();
@@ -92,7 +101,11 @@ async function run(page) {
   await expand.click();
   await status.filter({hasText:'36 项'}).waitFor();
   await page.locator('#search-pdf').click();
+  await modal.getByLabel('DOI',{exact:true}).fill('10.99999/wrong');
+  await modal.locator('input[type=checkbox]').check();
   await modal.locator('input[type=file]').setInputFiles({name:'bad.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a PDF')});
+  assert.equal(await modal.getByLabel('DOI',{exact:true}).inputValue(),'');
+  assert.equal(await modal.locator('input[type=checkbox]').isChecked(),false);
   await modal.locator('input[type=checkbox]').check();
   await find('提取首页').click();
   await modal.locator('[role=status]').filter({hasText:'手动填写'}).waitFor();
@@ -126,6 +139,11 @@ async function run(page) {
   assert.equal(await page.locator('#results .lab-external').count(),1);
   assert.equal(await page.locator('#external-search-results li').count(),0);
   assert.equal(externalCalls,3);
+  await sendExternal();
+  await page.getByText('查看同题名站内记录').waitFor();
+  assert.equal(await page.getByText('查看同题名站内记录').count(),1,'conflicting DOIs must remain separate');
+  assert.equal(await page.locator('#results .lab-external').count(),0);
+  console.log('off-page same title and conflicting DOI remain separate OK');
   console.log('10s delayed stale source, timeout retry, quota isolation and DOI grouping OK');
 
   await page.setViewportSize({width:360,height:760});

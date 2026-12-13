@@ -25,12 +25,15 @@ public class StudyController {
     }
     record Plan(@NotBlank @Size(max=500) String question,@NotBlank @Size(max=3000) String plan,
                 @NotBlank String dataset,@NotNull Long revision,@NotEmpty @Size(max=20) List<String> workIds,
-                @Size(max=20) Map<String,@Size(max=300) String> excluded,String mode,Boolean consent){}
-    record Command(@NotBlank String action,@NotNull Long version,@Size(max=64000) String report){}
+                @Size(max=100) Map<@NotBlank @Size(max=36) String,@NotBlank @Size(max=300) String> excluded,String mode,Boolean consent){}
+    record Command(@NotBlank String action,@NotNull Long version,@Size(max=64000) String report,
+        @Size(max=20) Map<@NotBlank @Size(max=36) String,
+            @NotNull @Size(max=10) Map<@NotBlank @Size(max=20) String,@NotNull @Size(max=1000) String>> corrections){}
     @ModelAttribute void noStore(HttpServletResponse res){res.setHeader("Cache-Control","private, no-store");}
     @GetMapping Object index(HttpServletRequest req){
         var me=auth.require(req).id();
-        return Map.of("modelAvailable",reader.configured(),"maxCalls",reader.calls,"projects",db.rows("""
+        return Map.of("modelAvailable",reader.configured(),"maxCalls",reader.calls,"callPriceFen",reader.priceFen,
+            "budgetFen",reader.budgetFen,"projects",db.rows("""
             SELECT id,question,dataset,state,next_item,updated_at FROM study_project
             WHERE user_id=? ORDER BY updated_at DESC LIMIT 80
             """,me));
@@ -45,13 +48,19 @@ public class StudyController {
         var ids=items.stream().map(r->(String)r.get("id")).toList();
         if(!ids.equals(p.workIds()) || items.stream().anyMatch(w->!"PAPER".equals(w.get("type"))))
             throw ApiException.bad("请核对同一版本中的论文，移除已合并或重复项");
+        if(p.excluded()!=null && !p.excluded().isEmpty()){
+            if(!Collections.disjoint(ids,p.excluded().keySet()))throw ApiException.bad("同一篇论文不能同时纳入和排除");
+            records.check(p.dataset(),p.revision(),new ArrayList<>(p.excluded().keySet()));
+        }
         String id=Db.id();
         long now=Db.now();
         db.update("""
             INSERT INTO study_project(id,user_id,question,plan,dataset,catalog_revision,selected_json,excluded_json,
-              mode,engine,state,started_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?)
+              mode,engine,state,started_at,updated_at,call_price_fen,budget_fen,call_limit)
+              VALUES(?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?,?,?,?)
             """,id,user,p.question().strip(),p.plan(),p.dataset(),p.revision(),json.writeValueAsString(ids),
-            json.writeValueAsString(p.excluded()==null?Map.of():p.excluded()),mode,model?reader.model:"abstract-v1",now,now);
+            json.writeValueAsString(p.excluded()==null?Map.of():p.excluded()),mode,model?reader.model:"abstract-v1",now,now,
+            model?reader.priceFen:0,model?reader.budgetFen:0,model?reader.calls:0);
         return Map.of("id",id);
     }
     private Map<String,Object> project(String id,String user) {
@@ -64,13 +73,26 @@ public class StudyController {
         String user=auth.require(req).id();
         var data=project(id,user);
         var raw=ids(data);
-        var available=records.read((String)data.get("dataset"),raw);
+        String source=(String)data.get("dataset");
+        List<Map<String,Object>> available;
+        try {
+            available=records.check(source,((Number)data.get("catalogRevision")).longValue(),raw);
+        } catch(ApiException e) {
+            if(!Set.of(410,409,400).contains(e.status))throw e;
+            data.put("snapshotWarning","原目录过期或题录已变更。下方仅列出当前可见题录，原始研读摘录保留当时版本。");
+            available=records.read(source,raw);
+        }
         var visible=new HashSet<>();
         for(var item:available)if(item.containsKey("id"))visible.add(item.get("id"));
         var evidence=new ArrayList<Object>();
-        for(var row:db.rows("SELECT evidence_json,work_id FROM study_evidence WHERE project_id=? ORDER BY ordinal",id))
-            if(visible.contains(row.get("workId")))evidence.add(json.readTree(row.get("evidenceJson").toString()));
+        for(var row:db.rows("SELECT evidence_json,corrections_json,work_id FROM study_evidence WHERE project_id=? ORDER BY ordinal",id)){
+            if(!visible.contains(row.get("workId")))continue;
+            var original=(tools.jackson.databind.node.ObjectNode)json.readTree(row.get("evidenceJson").toString());
+            original.set("corrections",json.readTree(row.get("correctionsJson").toString()));
+            evidence.add(original);
+        }
         data.remove("userId");data.remove("selectedJson");
+        data.put("selected",raw);
         data.put("excluded",json.readTree(data.remove("excludedJson").toString()));
         data.put("papers",available);data.put("evidence",evidence);data.put("total",raw.size());
         return data;
@@ -85,19 +107,35 @@ public class StudyController {
         if(!row.get("version").equals(c.version()))throw ApiException.conflict("研读状态已变化，请刷新核对");
         String state=row.get("state").toString();
         if(c.action().equals("NEXT") && state.equals("QUEUED"))return step(id,user,row,c.version());
+        if(c.action().equals("SAVE")||c.action().equals("CORRECT")){
+            boolean finish=c.action().equals("SAVE");
+            if(!Set.of("REVIEW","DONE").contains(state))throw ApiException.conflict("请先完成研读");
+            if(finish && (c.report()==null||c.report().isBlank()))throw ApiException.bad("请填写综述");
+            return tx.execute(status->{
+                if(db.update("""
+                    UPDATE study_project SET version=version+1,updated_at=?,report_text=?,state=?
+                    WHERE id=? AND user_id=? AND version=?
+                    """,Db.now(),finish?c.report():row.get("reportText"),finish?"DONE":state,id,user,c.version())!=1)
+                    throw ApiException.conflict("任务已变化，请刷新核对");
+                if(c.corrections()!=null)for(var entry:c.corrections().entrySet()){
+                    if(!StudyReader.editableFields().containsAll(entry.getValue().keySet()))throw ApiException.bad("修订字段无效");
+                    if(db.update("UPDATE study_evidence SET corrections_json=? WHERE project_id=? AND work_id=?",
+                        json.writeValueAsString(entry.getValue()),id,entry.getKey())!=1)throw ApiException.bad("无法修订未纳入的记录");
+                }
+                return Map.of("state",finish?"DONE":state,"version",c.version()+1);
+            });
+        }
         String next=switch(c.action()){
             case "CANCEL" -> Set.of("CANCELLED","DONE").contains(state)?null:"CANCELLED";
             case "PAUSE" -> Set.of("RUNNING","QUEUED").contains(state)?"PAUSED":null;
             case "CONTINUE","LOCAL" -> Set.of("PAUSED","FAILED").contains(state)?"QUEUED":null;
-            case "SAVE" -> Set.of("REVIEW","DONE").contains(state)&&c.report()!=null?"DONE":null;
             default -> null;
         };
         if(next==null)throw ApiException.conflict("该阶段不允许此操作");
         if(db.update("""
-             UPDATE study_project SET state=?,version=version+1,updated_at=?,mode=?,report_text=?,last_error=''
+             UPDATE study_project SET state=?,version=version+1,updated_at=?,mode=?,last_error=''
              WHERE id=? AND user_id=? AND version=?
-             """,next,Db.now(),c.action().equals("LOCAL")?"extract":row.get("mode"),
-              next.equals("DONE")?c.report():row.get("reportText"),id,user,c.version())!=1)throw ApiException.conflict("任务已变化");
+             """,next,Db.now(),c.action().equals("LOCAL")?"extract":row.get("mode"),id,user,c.version())!=1)throw ApiException.conflict("任务已变化");
         return Map.of("state",next);
     }
     // A client advances one bounded step at a time. Never hold a database lock while awaiting a model.
@@ -105,22 +143,26 @@ public class StudyController {
         var ids=ids(row);
         int pos=((Number)row.get("nextItem")).intValue();
         String mode=(String)row.get("mode"), work=ids.get(pos);
-        boolean external=!mode.equals("extract");
-        if(external && (!reader.model.equals(row.get("engine")) || ((Number)row.get("modelCalls")).intValue()>=reader.calls
-            || Db.now()-((Number)row.get("startedAt")).longValue()>1800000L)){
-            db.update("UPDATE study_project SET state='FAILED',version=version+1,last_error=? WHERE id=? AND version=?",
-                "模型、时间或调用预算已变化，可改用本地摘录",id,version);
-            return Map.of("state","FAILED");
-        }
         if(db.update("""
-            UPDATE study_project SET state='RUNNING',version=version+1,updated_at=?,model_calls=model_calls+?
+            UPDATE study_project SET state='RUNNING',version=version+1,updated_at=?
             WHERE id=? AND user_id=? AND version=? AND state='QUEUED'
-            """,Db.now(),external?1:0,id,user,version)!=1)throw ApiException.conflict("任务已变化");
+            """,Db.now(),id,user,version)!=1)throw ApiException.conflict("任务已变化");
         try {
             var latest=records.read((String)row.get("dataset"),List.of(work)).getFirst();
             if(!work.equals(latest.get("id")))throw ApiException.conflict("成果已移除或合并，请重新审查选集");
             var detail=catalog.detail(work,((Number)row.get("catalogRevision")).longValue());
-            var result=reader.analyze(detail,(String)row.get("question"),mode);
+            var result=reader.analyze(detail,(String)row.get("question"),mode,()->{
+                // Charge an attempted network call only after validation. Recheck cancellation
+                // and both the original and current limits immediately before dispatch.
+                if(!reader.model.equals(row.get("engine")) || db.update("""
+                    UPDATE study_project SET model_calls=model_calls+1 WHERE id=? AND user_id=?
+                      AND state='RUNNING' AND version=? AND started_at>?
+                      AND model_calls<call_limit AND model_calls<? AND call_price_fen=?
+                      AND (model_calls+1)*CAST(call_price_fen AS BIGINT)<=budget_fen
+                      AND (model_calls+1)*CAST(call_price_fen AS BIGINT)<=?
+                    """,id,user,version+1,Db.now()-1800000L,reader.calls,reader.priceFen,reader.budgetFen)!=1)
+                    throw ApiException.conflict("任务已停止、模型已变化或超出时间、次数及费用限制，可改用本地摘录");
+            });
             String state=pos+1==ids.size()?"REVIEW":"QUEUED";
             return tx.execute(status->{
                 int claimed=db.update("""

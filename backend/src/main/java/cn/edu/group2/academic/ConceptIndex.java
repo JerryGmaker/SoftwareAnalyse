@@ -125,6 +125,8 @@ class ConceptIndex {
         for(var row:records) {
             String vector=(String)row.get("weights");
             if(vector==null || vector.length()!=target.length()) return fallback(revision,"索引仍在生成，暂时显示关键词结果。",baseline);
+            if(vector.chars().anyMatch(ch->ch!='0' && ch!='1' && ch!='4' && ch!='5'))
+                return fallback(revision,"索引值异常，显示关键词结果。",baseline);
             double similarity=cosine(target,vector);
             if(similarity>0) hits.add(new VectorHit(new Candidate(row),similarity));
         }

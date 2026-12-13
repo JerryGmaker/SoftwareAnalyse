@@ -42,15 +42,16 @@ export async function mountSubscriptions(host,view) {
   const dataset=url.get('dataset')==='demo'?'demo':'real';
   const initial=url.get('query')||'';
   const query=new URLSearchParams(initial);
-  const kinds={q:'关键词',author:'作者',scholar:'学者编号',field:'领域',venue:'期刊或会议',trackedWork:'追踪成果编号'};
+  const kinds={q:'关键词',author:'作者',scholar:'学者编号',field:'领域',venue:'期刊或会议',trackedWork:'追踪成果编号',citedWork:'论文被引'};
   if (initial) kinds.current='当前组合条件';
   function replay(row) {
     const args=new URLSearchParams(row.queryString);
-    if (args.has('trackedWork')) {args.set('work',args.get('trackedWork'));args.delete('trackedWork');}
+    for (const key of ['trackedWork','citedWork']) if (args.has(key)) {args.set('work',args.get(key));args.delete(key);}
     if (row.mode==='SNAPSHOT'&&!row.expired) args.set('revision',row.startRevision);
     return './?'+args;
   }
-  const name=field('名称','name',{required:true,maxLength:100,value:(query.get('q')||query.get('author')||query.get('field')||'').slice(0,100)});
+  const name=field('名称','name',{required:true,maxLength:100,value:(query.get('q')||query.get('author')||query.get('field')||
+    (query.has('citedWork')?'论文被引 · '+query.get('citedWork'):'')).slice(0,100)});
   const kind=field('订阅类型','kind',{options:kinds,value:initial?'current':'q'});
   const term=field('内容','term',{maxLength:300,required:!initial});
   const mode=field('保存方式','mode',{options:{LATEST:'追踪最新版本',SNAPSHOT:'固定目录快照'}});
@@ -80,14 +81,21 @@ export async function mountSubscriptions(host,view) {
       action(view,'改名',()=>{const name=window.prompt('新名称',row.name);if (name?.trim()) return run('RENAME',name.trim());}),
       action(view,row.mode==='SNAPSHOT'?'转为追踪':row.paused?'继续追踪':'暂停',()=>run(row.mode==='SNAPSHOT'?'LATEST':row.paused?'RESUME':'PAUSE')),
       action(view,'删除',()=>{if (confirm('删除该方案？')) return run('DELETE');}));
-    if (row.attempts) tools.append(action(view,'重新同步',async()=>{await run('RETRY');await send(view,'/api/me/inbox/sync');}));
+    if (row.attempts) tools.append(action(view,'重新同步',async()=>{
+      await send(view,'/api/me/subscriptions/'+row.id,{action:'RETRY'});
+      const result=await send(view,'/api/me/inbox/sync');
+      await refresh(result.failed?'部分订阅同步失败，请稍后重试。':'已同步。');
+    }));
     const state=row.mode==='SNAPSHOT'?(row.expired?'快照过期':'固定快照'):(row.paused?'已暂停':'追踪中');
-    host.append(block(row.name,muted(state+' · R'+row.lastRevision+' · '+date(row.createdAt)),muted([...new URLSearchParams(row.queryString)].map(([key,value])=>(kinds[key]||key)+' '+value).join(' · ')),
-      ...(row.lastFailure?[muted(row.lastFailure+' · '+row.attempts+' 次')]:[]),tools));
+    const entry=block(row.name,muted(state+' · R'+row.lastRevision+' · '+date(row.createdAt)),muted([...new URLSearchParams(row.queryString)].map(([key,value])=>(kinds[key]||key)+' '+value).join(' · ')),
+      ...(row.lastFailure?[muted(row.lastFailure+' · '+row.attempts+' 次')]:[]),tools);
+    entry.querySelector('h3').translate=false;
+    host.append(entry);
   }
 }
 
 const categories={SYSTEM:'系统',REVIEW:'审核与补件',RESEARCH:'研究动态',INTERACTION:'互动',INVITE:'邀请',TASK:'任务',SUBSCRIPTION:'订阅摘要'};
+const deliveries={INBOX:'仅站内',PENDING:'邮件待发送',SENT:'邮件已发送',FAILED:'邮件失败'};
 export async function mountInbox(host,view) {
   const {api,status}=view;
   let category='',unread=false,page=0,sequence=0;
@@ -118,10 +126,11 @@ export async function mountInbox(host,view) {
       const actions=controls(link('查看来源',item.href));
       if (!item.readAt) actions.append(action(view,'标为已读',async()=>{await send(view,'/api/me/inbox/read?id='+item.id);await load();}));
       if (item.deliveryState==='FAILED') actions.append(action(view,'重试邮件',async()=>{await send(view,'/api/me/inbox/retry?id='+item.id);await load('已安排重试。');}));
-      host.append(block(item.title,muted([item.readAt?'已读':'未读',categories[item.category],date(item.createdAt),...item.reasons].join(' · ')),actions));
+      const delivery=(deliveries[item.deliveryState]||'')+(item.deliveryState==='FAILED'?' × '+item.attempts:'');
+      host.append(block(item.title,muted([item.readAt?'已读':'未读',categories[item.category],delivery,date(item.createdAt),...item.reasons].join(' · ')),actions));
     }
     if (data.total>data.size||page) host.append(paging(data,next=>{page=next;load().catch(error=>status.textContent=error.message);}));
   }
-  await send(view,'/api/me/inbox/sync').catch(()=>{});
-  await load();
+  const result=await send(view,'/api/me/inbox/sync').catch(()=>({failed:true}));
+  await load(result.failed?'部分订阅同步失败，请稍后重试。':'');
 }

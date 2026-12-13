@@ -183,6 +183,30 @@ class ResearchRelationsTest {
         assertThrows(ApiException.class,()->reports.open(params));
     }
 
+    @Test void reportBatchesKeepRevisionScopeAndOmitRawDetails() {
+        String org=Db.id();
+        db.update("INSERT INTO institution(id,name) VALUES(?,?)",org,"Batch "+org);
+        String a=paper(doi(),false,List.of(org),Map.of("keywords",List.of("Ocean")),List.of());
+        String b=paper(doi(),false,List.of(org),Map.of(),List.of());
+        var params=new LinkedMultiValueMap<String,String>();
+        params.set("institution",org);params.set("batchSize","1");
+        var first=json.valueToTree(reports.report(params));
+        assertEquals(2,first.path("total").asInt());
+        assertTrue(first.path("truncated").asBoolean());
+        assertFalse(first.at("/items/0").has("detailsJson"));
+        assertEquals(1,first.path("items").size());
+        params.set("reportBatch","1");
+        assertThrows(ApiException.class,()->reports.report(params));
+        params.set("revision",first.path("revision").asText());
+        paper(doi(),false,List.of(org),Map.of(),List.of());
+        var second=json.valueToTree(reports.report(params));
+        assertEquals(2,second.path("total").asInt());
+        assertFalse(second.path("truncated").asBoolean());
+        assertEquals(Set.of(a,b),Set.of(first.at("/items/0/id").asText(),second.at("/items/0/id").asText()));
+        params.set("batchSize","1501");
+        assertThrows(ApiException.class,()->reports.report(params));
+    }
+
     @Test void publicMetadataPaginatesRealWorksAndLimitsTheActualPeer() throws Exception {
         var doi=doi();
         var id=paper(doi,false,List.of(),Map.of(),List.of());
@@ -210,13 +234,14 @@ class ResearchRelationsTest {
         var token="Bearer "+auth.login("admin","DemoPass2026!").get("token");
         var client=MockMvcBuilders.webAppContextSetup(app).build();
         var input=Map.of("items",List.of(new Review(stale,2,"APPROVE","Test old",URL),
-            new Review(first,1,"APPROVE","Test current",URL)));
+            new Review(first,1,"APPROVE","Test current",URL),new Review(stale,0,"APPROVE","",URL)));
         var response=client.perform(post("/api/research/reviews").header("Authorization",token)
             .contentType("application/json").content(json.writeValueAsBytes(input))).andExpect(status().isOk())
             .andReturn().getResponse();
         var result=json.readTree(response.getContentAsByteArray()).path("items");
         assertEquals(409,result.get(0).path("status").asInt());
         assertEquals("APPROVED",result.get(1).path("state").asText());
+        assertEquals(400,result.get(2).path("status").asInt());
         assertEquals("APPROVED",db.one("SELECT state FROM research_record WHERE id=?",first).get("state"));
         assertEquals("PENDING",db.one("SELECT state FROM research_record WHERE id=?",stale).get("state"));
     }
@@ -250,6 +275,7 @@ class ResearchRelationsTest {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertFalse(result.contains("Public evidence")||result.contains("example.org")||result.contains(user.id()));
         assertTrue(json.readTree(result).at("/reviews/0/decisions").asInt()>0);
+        for(String queue:List.of("MODERATION","STUDY","STUDY_FAILED","CLAIM")) assertTrue(result.contains(queue));
         assertTrue(json.readTree(result).at("/measurements/0/count").asInt()>0);
         var isolated=new PlatformMeasurements();
         isolated.record(PlatformMeasurements.Kind.QUERY,500_000_000L,200);
@@ -293,6 +319,11 @@ class ResearchRelationsTest {
         var contributors=List.of(new ImportService.Contributor(first,"Same name","AUTHOR","I1"),
             new ImportService.Contributor(second,"Same name","AUTHOR","I2"));
         var id=paper(doi(),true,List.of(),Map.of(),contributors);
+        String from=paper(doi(),true,List.of(),Map.of("paperAccess",Map.of("referencesSource","Journal",
+            "referencesEvidenceUrl",URL,"references",List.of(Map.of("doi",db.one("SELECT doi FROM work WHERE id=?",id).get("doi"))))),List.of());
+        var cited=read(from,null);
+        assertEquals(first,cited.at("/references/0/contributors/0/scholarId").asText());
+        assertEquals(second,cited.at("/references/0/contributors/1/scholarId").asText());
         var query=catalog.query("","PAPER",first,"","",null,null,"demo","year",0,20,null);
         var result=json.valueToTree(coauthors.network(query,2));
         assertEquals(2,result.path("nodes").size());assertEquals(0,result.path("edges").size());

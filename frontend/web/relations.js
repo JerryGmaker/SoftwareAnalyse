@@ -159,7 +159,7 @@ function recordPane(data) {
       const outgoing=row.workId===data.work.id;
       card.append(node('p',(outgoing?'指向 ':'来自 ')+row.other.title));
       const id=row.other.id;
-      links.append(link(versions[row.kind]?'切换到该版本':'查看关联成果',detail(id,data.revision)),
+      links.append(link(versions[row.kind]?(outgoing?'切换到该版本':'查看来源版本'):'查看关联成果',detail(id,data.revision)),
         link('展开关联图',local({dataset,revision:data.revision,id})));
     }
     if(row.resourceUrl&&row.accessState!=='OFFLINE') links.append(external(versions[row.kind]?'打开对应版本':'打开资源',row.resourceUrl));
@@ -167,10 +167,17 @@ function recordPane(data) {
     if(versions[row.kind]) {
       const cite=node('textarea');
       cite.readOnly=true;cite.setAttribute('aria-label','指定版本引文');
-      const target=row.other&&row.workId===data.work.id?row.other:null;
-      cite.value=[target?.title||row.label,versions[row.kind],row.versionLabel,row.versionDate,
-        target?.doi?'https://doi.org/'+target.doi:row.resourceUrl||row.evidenceUrl].join('. ');
-      card.append(disclosure('引用指定版本',cite));
+      const target=row.other?(row.workId===data.work.id?{...row.other,contributors:row.contributors}:data.work):null;
+      const reference=target?window.PaperTools.citation(target,'gb'):row.label;
+      cite.value=[reference,versions[row.kind],row.versionLabel,row.versionDate,
+        target?.doi?'https://doi.org/'+target.doi:(row.accessState!=='OFFLINE'&&row.resourceUrl)||row.evidenceUrl]
+        .filter(Boolean).join(' ');
+      const response=status();
+      const copy=button('复制版本引文',async()=>{
+        try {await navigator.clipboard.writeText(cite.value);response.textContent='已复制。';}
+        catch {cite.focus();cite.select();response.textContent='已选中引文，请手动复制。';}
+      });
+      card.append(disclosure('引用指定版本',controls(cite,copy,response)));
     }
     box.append(card);
   }
@@ -202,9 +209,7 @@ function graphPane(data) {
   const tools=node('div',null,'fields');
   const direction=field('关系方向','direction',{options:directions});
   const from=field('起始年','start',{type:'number'}),to=field('截至年','end',{type:'number'});
-  const actors=Object.fromEntries([...(data.work.contributors||[]),...data.records.flatMap(r=>r.contributors||[])]
-    .filter(p=>p.scholarId).map(p=>[p.scholarId,p.name+' · '+p.scholarId]));
-  const person=field('贡献者','person',{options:{'':'全部贡献者',...actors}});
+  const person=field('贡献者','person',{options:{'':'全部贡献者'}});
   tools.append(direction,from,to,person);
   const stage=node('div',null,'stage');
   const info=node('div',null,'inspector');
@@ -217,19 +222,32 @@ function graphPane(data) {
   const evidenceRows=[];
   const nodes=new Map([[root.id,root]]);
   const loaded=new Set();
+  const totals=new Map();
   const history=[];
   const seen=new Set();
   let zoom=1,selected=null,aborted,visible=[],shown=[],windowIndex=0;
+  function updatePeople() {
+    const select=person.lastElementChild,previous=select.value;
+    const actors=new Map();
+    for(const edge of evidenceRows) for(const a of edge.row.contributors||[]) {
+      if(a.scholarId) actors.set(a.scholarId,a.name+' · '+a.scholarId);
+    }
+    select.replaceChildren(new Option('全部贡献者',''));
+    for(const [id,label] of actors) select.add(new Option(label,id));
+    if(actors.has(previous)) select.value=previous;
+  }
   function add(batch) {
     loaded.add(batch.work.id+'|'+(batch.page||0));
+    totals.set(batch.work.id,batch.citingTotal||0);
     const items=edgesFor(batch);
     for(const edge of items) {
-      const key=[edge.from,edge.to,edge.type==='other'?edge.row.kind:'CITES'].join('|');
+      const key=[edge.from,edge.to,edge.type==='other'?edge.row.id:'CITES'].join('|');
       if(seen.has(key)||edge.from===edge.to) continue;
       seen.add(key);
       if(!nodes.has(edge.node.id)) nodes.set(edge.node.id,edge.node);
       evidenceRows.push(edge);
     }
+    updatePeople();
   }
   add(data);
   function snapshot() {
@@ -241,6 +259,7 @@ function graphPane(data) {
     evidenceRows.length=prior.size;
     for(const [a,b] of [[seen,prior.seen],[loaded,prior.loaded]]) {a.clear();for(const key of b) a.add(key);}
     nodes.clear();prior.nodes.forEach((v,k)=>nodes.set(k,v));
+    updatePeople();
     aborted?.abort();windowIndex=prior.windowIndex;selected=null;draw();
   });
   const cancel=button('取消加载',()=>aborted?.abort());cancel.hidden=true;
@@ -254,6 +273,8 @@ function graphPane(data) {
     try {
       const result=await api('works/'+encodeURIComponent(id)+'?'+params({dataset,revision:data.revision,page}),null,task.signal);
       if(task.signal.aborted) return;
+      if(result.revision!==data.revision||result.work.id!==id||(result.dataset&&result.dataset!==dataset))
+        throw Error('目录版本或成果编号不一致，请重新加载。');
       const before=evidenceRows.length;
       snapshot();add(result);
       if(evidenceRows.length>before) {windowIndex=Infinity;selected=evidenceRows.at(-1);}
@@ -272,8 +293,10 @@ function graphPane(data) {
       if(target.resource) {
         if(target.url) info.append(external('访问资源',target.url));
       } else if(id!==root.id) {
-        info.append(controls(link('打开详情',detail(id,data.revision)),
-          button('展开一层',()=>expand(id)),link('转为中心',local({dataset,revision:data.revision,id}))));
+        let page=0;while(loaded.has(id+'|'+page)) page++;
+        const tools=controls(link('打开详情',detail(id,data.revision)),link('转为中心',local({dataset,revision:data.revision,id})));
+        if(!page||totals.get(id)>page*20) tools.append(button(page?'继续加载被引':'展开一层',()=>expand(id,page)));
+        info.append(tools);
       }
     }
     for(const line of stage.querySelectorAll('[data-edge]')) line.classList.toggle('active',shown[Number(line.dataset.edge)]===edge);
@@ -350,9 +373,10 @@ function graphPane(data) {
     const years=[...new Set([...nodes.values()].map(n=>n.year).filter(Boolean))].sort((a,b)=>a-b);
     if(!years.length) return;
     const current=Number(to.lastElementChild.value);
-    const currentIndex=current?years.findIndex(y=>y>=current):by>0?-1:years.length;
-    const idx=Math.max(0,Math.min(years.length-1,currentIndex+by));
-    to.lastElementChild.value=years[idx];draw();
+    const available=years.filter(y=>!current||(by>0?y>current:y<current));
+    if(!available.length) return;
+    to.lastElementChild.value=by>0?available[0]:available.at(-1);
+    windowIndex=0;draw();
   }
   const clearTime=button('全部年份',()=>{from.lastElementChild.value=to.lastElementChild.value='';draw();});
   timeControls.append(back,next,clearTime);
@@ -395,6 +419,21 @@ function graphPane(data) {
     prior.disabled=windowIndex===0;following.disabled=windowIndex===windows.length-1;
     return {...windows[windowIndex],layers,total:windows.length};
   }
+
+  // Walk citation edges in one direction only. A mixed or non-citation link cannot
+  // be used as a missing step, even when it connects a node to the diagram.
+  function citationPaths(reverse) {
+    const paths=new Map([[root.id,[root.id]]]),queue=[root.id];
+    for(const id of queue) for(const e of shown) {
+      if(e.type==='other'||(reverse?e.to:e.from)!==id) continue;
+      const next=reverse?e.from:e.to;
+      if(paths.has(next)) continue;
+      paths.set(next,reverse?[next,...paths.get(id)]:[...paths.get(id),next]);
+      queue.push(next);
+    }
+    paths.delete(root.id);
+    return paths;
+  }
   function draw() {
     const dir=direction.lastElementChild.value,start=Number(from.lastElementChild.value),end=Number(to.lastElementChild.value);
     const who=person.lastElementChild.value;
@@ -402,7 +441,7 @@ function graphPane(data) {
       if(dir!=='all'&&dir!==edge.type) return false;
       const row=edge.node;
       if((start||end)&&(!row.year||row.year<start||end&&row.year>end)) return false;
-      return !who || (edge.row.contributors || (row.resource?root.contributors:[])).some(a=>a.scholarId===who);
+      return !who || (edge.row.contributors||[]).some(a=>a.scholarId===who);
     });
     const frame=batches(visible);
     const active=frame.active;shown=[...frame.links];
@@ -414,13 +453,23 @@ function graphPane(data) {
     renderSvg(active,frame.layers);
     if(!shown.length) info.replaceChildren(note('当前条件下没有已核验关系。孤立节点不代表现实中没有引用或成果关联。'));
     else inspect(shown.includes(selected)?selected:shown[0]);
-    const headers=['起点','关系','终点','年份','依据'];
+    const headers=['起点','关系','终点','关联成果年份','依据'];
     const references=shown.map(e=>[nodes.get(e.from).title,e.label,nodes.get(e.to).title,e.node.year,
       [e.row.source,e.row.identifier,e.row.evidence,e.row.evidenceUrl].filter(Boolean).join(' · ')]);
     const works=[...active].map(id=>nodes.get(id)).sort((a,b)=>(a.year||9999)-(b.year||9999));
+    const paths=[...citationPaths(false).values(),...citationPaths(true).values()];
     timeline.replaceChildren(...works.map(work=>{
       const li=node('li');
       li.append(node('strong',work.year||'未知'),work.resource?node('span',work.title):link(work.title,detail(work.id,data.revision)));
+      if(work.id===root.id) li.append(note('中心成果'));
+      else for(const path of paths.filter(p=>p[0]===work.id||p.at(-1)===work.id)) {
+        const route=note('已知引用路径 ');
+        path.forEach((id,i)=>{
+          if(i) route.append(' → ');
+          route.append(link(nodes.get(id).title,detail(id,data.revision)));
+        });
+        li.append(route);
+      }
       return li;
     }));
     links.replaceChildren(exportButton('关系证据-R'+data.revision,[
@@ -433,17 +482,19 @@ function graphPane(data) {
         ['参考清单来源',data.referencesSource,data.referencesEvidenceUrl,'核验时间',date(data.referencesCheckedAt)]
       ]:[]),
       ['目录版本','数据集','起点 ID','终点 ID',...headers,'原清单序号'],
-      ...references.map((cells,i)=>[data.revision,dataset,shown[i].from,shown[i].to,...cells,shown[i].row.position])
+      ...references.map((cells,i)=>[data.revision,dataset,shown[i].from,shown[i].to,...cells,shown[i].row.position]),
+      ['当前批次最短引用路径','关系数'],...paths.map(path=>[path.join(' → '),path.length-1])
     ]),table(headers,shown.map(edge=>[nodes.get(edge.from).title,button(edge.label,()=>{
       inspect(edge);info.scrollIntoView({block:'center'});
-    }),edge.node.resource?edge.node.title:link(nodes.get(edge.to).title,detail(edge.to,data.revision)),edge.node.year,evidence(edge.row)])));
+    }),edge.node.resource?edge.node.title:link(nodes.get(edge.to).title,detail(edge.to,data.revision)),edge.node.year||'未知',evidence(edge.row)])));
   }
   tools.addEventListener('change',()=>{windowIndex=0;selected=null;draw();});
   const chartActions=controls(button('放大',()=>zoomBy(.25)),button('缩小',()=>zoomBy(-.25)),button('还原',()=>zoomBy(0)),
     restore,prior,following,loadMore,cancel);
   const datasetTable=disclosure('关系数据与证据导出',links);
-  box.append(note('箭头由引用方指向被引用方，成果关系按审核方向展示。选择边查看证据，选择节点打开详情。引用不代表因果。'),
-    tools,chartActions,tally,pageStatus,shell,datasetTable,disclosure('时间轴与逐年回看',controls(timeControls,timeline)));
+  box.append(note('箭头由引用方指向被引用方，成果关系按审核方向展示。选择边查看证据，选择节点打开详情。引用不代表因果。年份与贡献者筛选针对展开的关联成果，中心始终保留，未登记贡献者的资源不参与人员筛选。'),
+    tools,chartActions,tally,pageStatus,shell,datasetTable,disclosure('时间轴与逐年回看',controls(timeControls,
+      note('按当前批次的引用证据列出与中心之间每个方向的一条最短路径。箭头从引用方指向被引用方。'),timeline)));
   draw();
   return box;
 }
@@ -661,9 +712,52 @@ function geography(groups,open) {
   return box;
 }
 
+async function readReport(active) {
+  const seen=new Set();
+  let data,batch=0;
+  while(true) {
+    const cancel=new AbortController();
+    const progress=data?'已读取 '+seen.size+' / '+data.total+' 项，继续读取…':'正在按目录版本读取成果…';
+    message.replaceChildren(progress,button('取消',()=>cancel.abort()));
+    const request=new URLSearchParams(active);
+    if(batch) request.set('reportBatch',batch);
+    let next;
+    try {
+      next=await api('report?'+request,null,cancel.signal);
+      cancel.signal.throwIfAborted();
+    } catch(error) {
+      if(error.status&&error.status<500&&error.status!==429) throw error;
+      await new Promise(resolve=>message.replaceChildren(
+        cancel.signal.aborted?'已取消。':error.message,' 已保留 '+seen.size+' 项。',button('重试本批',()=>resolve())));
+      continue;
+    }
+    if(next.dataset!==dataset||next.reportBatch!==batch||(active.has('revision')&&Number(active.get('revision'))!==next.revision)
+      ||(data&&(data.total!==next.total||data.basis!==next.basis||data.limit!==next.limit))
+      ||(next.truncated&&next.items.length!==next.limit)) throw Error('统计范围或目录版本有变化，请重新加载整份报表。');
+    for(const item of next.items) {
+      if(!item.id||seen.has(item.id)) throw Error('各批次的成果编号不一致，请重新加载整份报表。');
+      seen.add(item.id);
+    }
+    if(!data) {
+      data=next;
+      active.set('revision',data.revision);
+      history.replaceState(null,'','relations.html?view=report&'+active);
+    } else {
+      data.items.push(...next.items);
+      for(const [key,profile] of Object.entries(next.institutions)) data.institutions[key]=profile;
+    }
+    if(!next.truncated) {
+      if(seen.size!==data.total) throw Error('已加载明细与总量不符，请重新加载整份报表。');
+      data.truncated=false;
+      return data;
+    }
+    batch++;
+  }
+}
+
 async function report() {
   const active=new URLSearchParams(query);
-  for(const key of ['view','id','page','size','complete','keyword','threshold']) active.delete(key);
+  for(const key of ['view','id','page','size','complete','keyword','threshold','reportBatch','batchSize']) active.delete(key);
   active.set('dataset',dataset);
   const feedback=status();
   const filters=[
@@ -686,26 +780,22 @@ async function report() {
   const latest=new URLSearchParams(active);latest.delete('revision');
   content.append(panel('报告范围',operation,feedback,controls(link('最新目录','relations.html?view=report&'+latest),
     link('重置',local({dataset,view:'report'})),link('选择机构','directory.html?view=institutions'))));
-  const cancel=new AbortController();
-  message.replaceChildren('正在按目录版本读取成果…',button('取消',()=>cancel.abort()));
-  const data=await api('report?'+active,null,cancel.signal);
-  active.set('revision',data.revision);
-  history.replaceState(null,'','relations.html?view=report&'+active);
+  const data=await readReport(active);
   message.replaceChildren();
   const items=data.items;
   const basis={signature:'历史署名',current:'现任人员',claim:'核验认领'}[data.basis];
-  const scopeText=(dataset==='demo'?'演示样本':'真实成果')+' · R'+data.revision+' · '+items.length+' 项'+(data.truncated?'样本':'');
+  const scopeText=(dataset==='demo'?'演示样本':'真实成果')+' · R'+data.revision+' · '+items.length+' 项';
   scope.textContent=scopeText;
   const selected=data.unit?.name||data.project?.title||'全部机构';
   const rules=selected+' · '+(options.from||'不限')+' 至 '+(options.to||'不限')+' · '+(data.unit?basis:'按成果')+
     ' · 按独立成果 ID 去重，院系与地区不可直接相加。'+(data.basis==='current'?'人员归属取查询时的当前登记。':'');
-  const overview=panel((data.truncated?'检索样本概览':selected+' · 产出与合作'),note(scopeText),note(rules));
+  const overview=panel(selected+' · 产出与合作',note(scopeText),note(rules));
   overview.append(note('检索条件 · '+[...active].map(([k,v])=>k+'='+v).join('，')));
-  if(data.truncated) overview.append(node('p','范围超过 '+data.limit+' 条，仅展示按年份降序、编号排序的样本。缩小范围后可导出完整报告。','warning'));
   if(data.unit) {
     const orgs=data.tree.filter(u=>data.unitIds.includes(u.id));
     overview.append(controls(link('机构别名与来源','directory.html?'+params({view:'institution',dataset:'real',id:data.unit.id,revision:data.revision})),
-      link('现任成员与研究方向','directory.html?'+params({view:'scholars',dataset:'real',institution:data.unit.id,field:options.field}))));
+      link('现任成员与研究方向','directory.html?'+params({view:'scholars',dataset:'real',institution:data.unit.id,
+        revision:data.revision,field:options.field}))));
     if(orgs.length) overview.append(disclosure('组织层级',table(['机构','类别','上级编号','来源'],orgs.map(u=>[
       link(u.name,local({...options,unit:u.id,revision:data.revision})),{SCHOOL:'学校',COLLEGE:'学院',LAB:'实验室'}[u.unitKind],u.parentId,
       external('核验来源',u.evidenceUrl)]))));
@@ -722,7 +812,7 @@ async function report() {
   const regionNames=w=>w.institutions.length?w.institutions.map(id=>regionName(institution(id).country)):['未知'];
   const authors=w=>w.authors.map(a=>a.name+(a.scholarId?'（'+a.scholarId+'）':'')).join('、');
   const rows=(subset,print=false)=>table(['成果名称','出版年','类型','署名机构','状态'],subset.map(w=>[
-    print?w.title:link(w.title,detail(w.id,data.revision)),w.year||'未知',workTypes[w.type],orgNames(w).join('、'),w.lifecycleState==='RETRACTED'?'已撤回':'在录'
+    print?w.title+' · '+w.id+' · 题录 R'+w.contentRevision:link(w.title,detail(w.id,data.revision)),w.year||'未知',workTypes[w.type],orgNames(w).join('、')||'未知',w.lifecycleState==='RETRACTED'?'已撤回':'在录'
   ]));
   let subset=items,chosen='全部成果',page=0;
   function show() {
@@ -745,7 +835,11 @@ async function report() {
       return ids.length>1?[JSON.stringify(ids)]:[];
     });
     const member=id=>nameById.get(id)+' · '+id;
-    overview.append(controls(link('机构共著网络','directory.html?'+params({view:'network',dataset,revision:data.revision,
+    const examples=counts.map(([,works])=>works.find(w=>w.lifecycleState==='ACTIVE')).filter(Boolean);
+    if(examples.length) overview.append(disclosure('代表成果 · 各类最新在录记录',panel(null,
+      note('在本次筛选范围内，每类取年份最新的在录成果一项。同年按成果编号选择，缺年排在最后。'),
+      rows(examples),button('复核与导出这组成果',()=>open('代表成果 · 各类最新在录记录',examples)))));
+    overview.append(controls(link('本级机构署名共著网络','directory.html?'+params({view:'network',dataset,revision:data.revision,
       institution:data.unit.id,from:options.from,to:options.to,field:options.field}))));
     panels.append(bars('署名成员',people.map(([id,works])=>[member(id),works]),open,
       '按独立学者编号统计，包含合作方。可在目录查看现任成员。'),
@@ -753,11 +847,18 @@ async function report() {
         '按相同的已识别学者组合汇总，未识别签名跳过。组合不代表正式团队。'));
   }
   const yearly=rank(items,w=>[w.year||'未知']).sort(([a],[b])=>(Number(a)||9999)-(Number(b)||9999));
+  const month=w=>w.datePrecision!=='YEAR'&&/^\d{4}-(0[1-9]|1[0-2])(?:-|$)/.test(w.dateValue)?w.dateValue.slice(0,7):'月份未知';
+  const monthly=rank(items,w=>[month(w)]).sort(([a],[b])=>a.localeCompare(b,'zh-CN'));
   const fields=rank(items,w=>w.fields.length?w.fields:['未分类']);
   const orgs=rank(items,w=>w.institutions);
-  const collaborators=rank(items,w=>w.institutions.filter(id=>data.unitIds?!data.unitIds.includes(id):w.institutions.length>1));
+  const collaborators=rank(items,w=>{
+    if(!data.unitIds) return w.institutions.length>1?w.institutions:[];
+    if(!w.institutions.some(id=>data.unitIds.includes(id))) return [];
+    return w.institutions.filter(id=>!data.unitIds.includes(id));
+  });
   const idsWithNames=groups=>groups.map(([id,rows])=>[institution(id).name+' · '+id,rows]);
   panels.append(bars('年度产出',yearly,open,'每年按独立成果计数，选择条目查看明细。'),
+    bars('月度产出',monthly,open,'仅按原始日期的有效月份统计，未注明月的成果单列。'),
     bars('领域分布',fields,open,'同一成果可涉及多个研究方向。'),
     bars('署名机构',idsWithNames(orgs),open),bars('合作机构',idsWithNames(collaborators),open,'仅计算实际署名，按共同成果去重。'));
   const timeline=table(['年份','成果数量','多机构署名','论文数'],yearly.map(([year,rows])=>[
@@ -789,6 +890,7 @@ async function report() {
   const cooccurrence=node('div',null,'panels');
   function countPairs() {
     const min=Math.max(1,Math.ceil(Number(threshold.lastElementChild.value)||1));
+    threshold.lastElementChild.value=min;
     cooccurrence.replaceChildren(bars('关键词热度',termGroups,open),
       bars('关键词共现',pairs(min),open,'同一成果同一词对只计一次，最低 '+min+' 项。'));
   }
@@ -801,14 +903,17 @@ async function report() {
   regions.append(disclosure('地域数据来源',table(['机构','地区','来源'],Object.values(data.institutions).map(org=>[
     org.name,org.country||'未知',org.country?external('登记依据',org.evidenceUrl):'未核验']))));
   show();content.append(panels,termBox,cooccurrence,regions,detailBox);
-  if(!data.truncated) {
+  {
     const xlsx=()=>[
-      ['研究报表',scopeText],['统计口径',rules],['筛选条件',active.toString()],['明细范围',chosen],
+      ['研究报表',scopeText],['统计口径',rules],['筛选条件',active.toString()],['明细范围',chosen,'明细条数',subset.length],
+      ['关键词共现阈值',Math.max(1,Math.ceil(Number(threshold.lastElementChild.value)||1))],
       ['年份','全部成果','多机构署名','论文'],
       ...yearly.map(([year,rows])=>[year,rows.length,rows.filter(w=>w.institutions.length>1).length,rows.filter(w=>w.type==='PAPER').length]),
-      ['题名','作者','年份','类型','成果编号','题录版本','状态','署名机构','领域','地区'],
-      ...subset.map(w=>[w.title,authors(w),w.year,workTypes[w.type],w.id,w.contentRevision,w.lifecycleState,orgNames(w).join('、'),
-        w.fields.join('、'),[...new Set(regionNames(w))].join('、')])
+      ['月份','全部成果'],...monthly.map(([key,rows])=>[key,rows.length]),
+      ['题名','作者','年份','类型','成果编号','题录版本','状态','署名机构','领域','地区','月份','原词','规范词','署名机构编号'],
+      ...subset.map(w=>[w.title,authors(w),w.year||'未知',workTypes[w.type],w.id,w.contentRevision,w.lifecycleState,orgNames(w).join('、'),
+        w.fields.join('、')||'未分类',[...new Set(regionNames(w))].join('、'),month(w),w.keywords.join('、'),
+        keywords.get(w.id).join('、'),w.institutions.join('、')])
     ];
     const print=button('打印 / PDF',()=>{
       const printable=panel(scopeText,note(rules),note('筛选条件 '+active.toString()),node('h2','年度汇总'),timeline.cloneNode(true),
@@ -826,7 +931,8 @@ async function monitor() {
   const duration=ms=>ms==null?'—':ms>=3600000?(ms/3600000).toFixed(1)+' 小时':
     ms>=60000?(ms/60000).toFixed(1)+' 分钟':ms>=1000?(ms/1000).toFixed(1)+' 秒':Number(ms).toFixed(1)+' ms';
   const labels={QUERY:'数据行查询',COUNT:'单值查询',UPDATE:'数据写入',CROSSREF:'Crossref',OPENALEX:'OpenAlex',REGISTERED:'其他登记来源',
-    CRAWL:'待调度采集',STATISTICS:'排队统计',RESEARCH:'成果关系审核',FEEDBACK:'用户反馈'};
+    CRAWL:'待调度采集',STATISTICS:'排队统计',RESEARCH:'成果关系审核',FEEDBACK:'用户反馈',
+    CLAIM:'待审申请',MODERATION:'讨论举报与申诉',STUDY:'待继续研读（手动）',STUDY_FAILED:'研读待重试'};
   scope.textContent='管理员 · 更新于 '+timestamp(data.checkedAt);
   const top=panel('服务状态',controls(button('刷新数据',()=>location.reload()),link('查看审核队列',local({view:'desk',state:'PENDING'}))));
   const numbers=node('div',null,'numbers');
@@ -856,7 +962,7 @@ async function monitor() {
     note('来源请求缺失按请求次数累计，反馈与下线记录来自数据库。三项不可相加。'),
     table(['当前队列','待处理数量','最早提交时间','最长等待'],data.queues.map(r=>[
       labels[r.queue],r.waiting,r.oldest?timestamp(r.oldest):'—',r.oldest?duration(Math.max(0,data.checkedAt-r.oldest)):'—'])),
-    note('采集仅计已到调度时间的可运行任务。成果审核按最近提交、补件或申诉时间计。'));
+    note('采集仅计已到调度时间的可运行任务。成果审核按最近提交、补件或申诉时间计。举报和申诉按首次举报时间计。研读项目由用户手动推进，等待与失败均从最后一次状态更新时间计算。'));
   const reviews=panel('近 30 天处理时长',
     table(['类别','已处理','平均耗时','最长耗时'],data.reviews.map(r=>[labels[r.queue],r.decisions,duration(r.meanMs),duration(r.maxMs)])),
     note('成果关系每次提交到审核决定计一轮，含退回补件。用户反馈从首次提交计至最终解决或驳回。'));

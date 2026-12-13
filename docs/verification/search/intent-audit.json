@@ -1,0 +1,43 @@
+{
+  "scope": {
+    "dataset": "demo",
+    "revision": 2,
+    "size": 10
+  },
+  "warmRequestsPerCase": 100,
+  "modelCalls": 0,
+  "results": [
+    {
+      "question": "找 2023 至 2025 年软件缺陷预测论文，最好有开源代码。",
+      "method": "raw",
+      "hits": 0,
+      "precisionAt10": 0.0,
+      "firstMs": 6.49,
+      "warmP95Ms": 5.87
+    },
+    {
+      "question": "找 2023 至 2025 年软件缺陷预测论文，最好有开源代码。",
+      "method": "rules",
+      "hits": 36,
+      "precisionAt10": 1.0,
+      "firstMs": 10.81,
+      "warmP95Ms": 11.18
+    },
+    {
+      "question": "Find papers about software defect prediction in 2024",
+      "method": "raw",
+      "hits": 0,
+      "precisionAt10": 0.0,
+      "firstMs": 3.77,
+      "warmP95Ms": 2.97
+    },
+    {
+      "question": "Find papers about software defect prediction in 2024",
+      "method": "rules",
+      "hits": 12,
+      "precisionAt10": 1.0,
+      "firstMs": 22.09,
+      "warmP95Ms": 6.26
+    }
+  ]
+}

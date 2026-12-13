@@ -1,6 +1,9 @@
 package cn.edu.group2.academic;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.springframework.transaction.annotation.*;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +20,9 @@ class SearchFeed {
         this.db=db; this.catalog=catalog; this.auth=auth;
     }
     record Preference(boolean enabled,String interest,List<String> muted) {}
+    @ModelAttribute void privateResponse(HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+    }
     private static boolean demo(String dataset) {
         if(!Set.of("real","demo").contains(dataset)) throw ApiException.bad("数据目录无效");
         return dataset.equals("demo");
@@ -50,16 +56,20 @@ class SearchFeed {
     @GetMapping
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object feed(HttpServletRequest request,@RequestParam String dataset,@RequestParam(required=false) Long revision) {
-        String user=auth.require(request).id();
-        boolean simulated=demo(dataset);
-        var settings=db.rows("SELECT enabled,interest,muted FROM search_preference WHERE user_id=? AND simulated=?",user,simulated);
+        return recommendations(auth.require(request).id(),dataset,revision);
+    }
+
+    Map<String,Object> recommendations(String user,String dataset,Long revision) {
+        var settings=db.rows("SELECT enabled,interest,muted FROM search_preference WHERE user_id=? AND simulated=?",user,demo(dataset));
         var pref=settings.isEmpty()?new Preference(false,"",List.of()):new Preference(Boolean.TRUE.equals(settings.getFirst().get("enabled")),
             settings.getFirst().get("interest").toString(),settings.getFirst().get("muted").toString().lines().toList());
         var scope=catalog.query("","PAPER","","","",null,null,dataset,"year",0,6,revision).withoutRetracted(true);
         var selected=new LinkedHashMap<String,Map<String,Object>>();
         if(pref.enabled()) {
+            var interests=new LinkedHashMap<String,Map<String,Object>>();
+            var favorites=new LinkedHashMap<String,Map<String,Object>>();
             if(!pref.interest().isBlank()&&!pref.muted().contains(pref.interest()))
-                collect(selected,scope,user,"q",pref.interest(),"兴趣词 · "+pref.interest());
+                collect(interests,scope,user,"q",pref.interest(),"兴趣词 · "+pref.interest());
             var filter=catalog.filter(scope);
             var args=new ArrayList<>(filter.args());args.add(user);
             var topics=db.rows("""
@@ -70,12 +80,74 @@ class SearchFeed {
                 """.formatted(filter.sql()),args.toArray());
             for(var topic:topics) {
                 String field=topic.get("fieldName").toString();
-                if(!pref.muted().contains(field)) collect(selected,scope,user,"field",field,"收藏论文的领域 · "+field);
-                if(selected.size()>=6) break;
+                if(!pref.muted().contains(field)) collect(favorites,scope,user,"field",field,"收藏论文的领域 · "+field);
+                if(favorites.size()>=6) break;
+            }
+            // Give each signal a turn, even when an interest alone would fill the rail.
+            var streams=List.of(interests.values().iterator(),followed(scope,user,pref,true).iterator(),
+                followed(scope,user,pref,false).iterator(),favorites.values().iterator());
+            while(selected.size()<6 && streams.stream().anyMatch(Iterator::hasNext)) {
+                for(var stream:streams) {
+                    if(!stream.hasNext() || selected.size()==6) continue;
+                    var row=stream.next();
+                    selected.putIfAbsent(row.get("id").toString(),row);
+                }
             }
         }
         if(selected.isEmpty()) collect(selected,scope,user,null,null,"最新发表");
         return Map.of("preferences",pref,"revision",scope.revision(),"items",selected.values());
+    }
+
+    private List<Map<String,Object>> followed(CatalogService.Query scope,String user,Preference pref,boolean scholars) {
+        var args=new ArrayList<Object>();
+        String source;
+        if(scholars) {
+            var ids=new LinkedHashSet<String>();
+            for(var row:db.rows("""
+                SELECT query_string FROM desk_subscription WHERE user_id=? AND mode='LATEST' AND paused=FALSE
+                ORDER BY created_at DESC,id LIMIT 100
+                """,user)) {
+                // Only pure scholar follows. Dropping filters from a saved search would broaden its scope.
+                String query=row.get("queryString").toString();
+                if(!query.matches("(?:dataset=(?:demo|real)&)?scholar=[^&]+")) continue;
+                if(!query.startsWith("dataset="+scope.dataset()+"&") &&
+                    !(scope.dataset().equals("real") && query.startsWith("scholar="))) continue;
+                String id=URLDecoder.decode(query.substring(query.lastIndexOf('=')+1),StandardCharsets.UTF_8);
+                if(!pref.muted().contains("学者 "+id)) ids.add(id);
+            }
+            if(ids.isEmpty()) return List.of();
+            source="""
+                SELECT w.id,w.title,w.year,c.name AS label,c.scholar_id AS signal_id FROM work_revision w
+                JOIN contributor_revision c ON c.work_id=w.id AND c.revision=w.revision
+                WHERE c.role='AUTHOR' AND c.scholar_id IN (%s)
+                """.formatted(String.join(",",Collections.nCopies(ids.size(),"?")));
+            args.addAll(ids);
+        } else {
+            source="""
+                SELECT w.id,w.title,w.year,l.title AS label,l.id AS signal_id FROM work_revision w
+                JOIN reading_list_item i ON i.work_id=w.id
+                JOIN reading_list l ON l.id=i.list_id
+                JOIN reading_list_follow f ON f.list_id=l.id
+                WHERE f.user_id=? AND l.dataset=? AND l.visibility='PUBLIC'
+                """;
+            args.add(user);args.add(scope.dataset());
+            for(String topic:pref.muted()) if(topic.startsWith("专题 ")) {
+                source+=" AND l.id<>?";
+                args.add(topic.substring(3));
+            }
+        }
+        var filter=catalog.filter(scope);
+        args.addAll(filter.args());args.add(user);
+        var rows=db.rows(source+" AND "+filter.sql()+"""
+             AND NOT EXISTS (SELECT 1 FROM library_favorite fav WHERE fav.user_id=? AND fav.work_id=w.id)
+             ORDER BY w.year DESC NULLS LAST,w.date_value DESC NULLS LAST,w.id,signal_id LIMIT 24
+            """,args.toArray());
+        for(var row:rows) {
+            String kind=scholars?"学者":"专题";
+            row.put("reason","关注"+kind+" · "+row.remove("label"));
+            row.put("topic",kind+" "+row.remove("signalId"));
+        }
+        return rows;
     }
 
     private void collect(Map<String,Map<String,Object>> result,CatalogService.Query scope,String user,String key,String term,String reason) {

@@ -111,8 +111,13 @@ public class ResearchReports {
         var argsMap=new LinkedMultiValueMap<String,String>(parameters);
         String unit=SearchCriteria.scalar(argsMap,"unit",""),project=SearchCriteria.scalar(argsMap,"project","");
         String mode=SearchCriteria.scalar(argsMap,"basis","signature");
-        argsMap.keySet().removeAll(Set.of("unit","project","basis"));
+        int batch=SearchCriteria.integer(argsMap,"reportBatch",0);
+        int limit=SearchCriteria.integer(argsMap,"batchSize",LIMIT);
+        if(batch<0||limit<1||limit>LIMIT) throw ApiException.bad("报表批次从 0 开始，每批 1 至 "+LIMIT+" 项");
+        if(batch>0&&SearchCriteria.revision(argsMap)==null) throw ApiException.bad("读取后续批次须指定首批目录版本");
+        argsMap.keySet().removeAll(Set.of("unit","project","basis","reportBatch","batchSize"));
         if(!Set.of("signature","current","claim").contains(mode)) throw ApiException.bad("统计口径无效");
+        if(unit.isBlank()&&!mode.equals("signature")) throw ApiException.bad("按现任人员或核验认领统计须指定机构");
         var q=catalog.requestQuery(argsMap);
         long v=q.revision();
         var tree=tree(v);
@@ -156,15 +161,18 @@ public class ResearchReports {
             condition+=" AND w.id IN ("+marks(projectIds.size())+")";args.addAll(projectIds);
             result.put("project",root);
         }
+        long start=(long)batch*limit;
         var rows=db.rows("""
-            SELECT w.id,w.title,w.type,w.year,w.lifecycle_state,w.doi,w.revision AS content_revision,w.details_json
+            SELECT w.id,w.title,w.type,w.year,w.date_value,w.date_precision,w.lifecycle_state,w.doi,w.revision AS content_revision,w.details_json
             FROM work_revision w WHERE
-            """+condition+" ORDER BY w.year DESC NULLS LAST,w.id LIMIT "+(LIMIT+1),args.toArray());
-        boolean truncated=rows.size()>LIMIT;if(truncated) rows.removeLast();
+            """+condition+" ORDER BY w.year DESC NULLS LAST,w.id LIMIT "+(limit+1)+" OFFSET "+start,args.toArray());
+        boolean truncated=rows.size()>limit;if(truncated) rows.removeLast();
+        long total=truncated||batch>0 ? db.count("SELECT COUNT(*) FROM work_revision w WHERE "+condition,args.toArray()) : rows.size();
         var profiles=new LinkedHashMap<String,Map<String,Object>>();
         for(int offset=0;offset<rows.size();offset+=200) enrich(rows.subList(offset,Math.min(rows.size(),offset+200)),profiles,v);
         result.put("items",rows);result.put("revision",v);result.put("basis",mode);
-        result.put("dataset",q.dataset());result.put("truncated",truncated);result.put("limit",LIMIT);
+        result.put("dataset",q.dataset());result.put("truncated",truncated);result.put("limit",limit);
+        result.put("reportBatch",batch);result.put("total",total);
         result.put("institutions",profiles);result.put("tree",q.dataset().equals("real")?tree:List.of());
         return result;
     }

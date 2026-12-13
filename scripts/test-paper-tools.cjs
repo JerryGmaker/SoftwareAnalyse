@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require('playwright');
-const {build, citation} = require('../frontend/web/paper-tools.js');
+const {build, citation, workbook} = require('../frontend/web/paper-tools.js');
 
 async function run() {
   const work = {id:'w1',type:'PAPER',year:2026,doi:'10.5555/abc',title:'Graph & 分析',
@@ -13,6 +13,13 @@ async function run() {
   assert.match(citation(work,'gb'),/\[1\].*分析\[J\]\. Lab, 2026, 3\(2\): 1-9/);
   assert.ok(citation(work,'bib').includes('Graph \\& 分析'));
   assert.match(citation(work,'ris'),/AU  - Alex Wilson\r\nAU  - 杨一/);
+  const versioned={...work,revision:12,contentRevision:7,primarySourceName:'Catalog A',sourceKey:'origin-47'};
+  for(const fmt of ['csv','xlsx','bib','ris','apa','gb']){
+    const exported=await build([versioned],fmt).text();
+    for(const value of ['Catalog A','origin-47','12','7'])assert.ok(exported.includes(value),fmt+' '+value);
+  }
+  const mixed=await workbook([['meta',1],Array(28).fill('a')]).text();
+  assert.ok(mixed.includes('ref="A1:AB2"') && mixed.includes('<c r="AB2"'));
   assert.match(await build([{...work,title:'   =1+1,"hi"'}],'csv').text(),/"'=1\+1,""hi"""/);
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
   try {

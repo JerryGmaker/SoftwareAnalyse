@@ -73,7 +73,10 @@ async function testLibrary(browser, origin) {
       if (format==='csv') {
         assert.ok(data.includes(title.replaceAll('"','""')));
         assert.match(data,/演示数据/);
+        assert.match(data,/"目录版本","原始标识","来源","题录版本"/);
+        assert.match(data,/"演示数据","[^"]+","\d+","[^"]*","[^"]*","\d+","ACTIVE"/);
       }
+      if (['ris','bib','apa','gb'].includes(format)) assert.match(data,/目录 R\d+ · 题录 R\d+/);
       if (format==='ris') assert.ok(data.includes('TI  - '+title));
     }
     await item.getByText('整理收藏').click();

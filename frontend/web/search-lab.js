@@ -120,6 +120,11 @@
         tags.append(remove);
       }
       notes.append(tags);
+      const changed = hint('检索词已修改，本次不使用原扩展词。');
+      updated.addEventListener('input',()=>{
+        if (updated.value.trim() !== filters.q && tags.isConnected) tags.replaceWith(changed);
+        if (updated.value.trim() === filters.q && changed.isConnected) changed.replaceWith(tags);
+      });
     }
     for (const warning of warnings) notes.append(elem('p','lab-alert',warning));
     notes.append(hint('已保留其他筛选条件。确认后将按上方条件检索。'));
@@ -129,7 +134,7 @@
       if (pending.some(({editor})=>!editor.reportValidity())) return;
       for (const {source,editor} of pending) setValue(source, editor.value);
       close();
-      submit(updated.value, updated.value.trim() ? [...selected] : []);
+      submit(updated.value, updated.value.trim() === filters.q ? [...selected] : []);
     },'lab-button lab-primary');
     footer.append(apply);
   }
@@ -203,7 +208,13 @@
       if (file.files[0]) status.textContent = tooLarge ? '文件超过 5 MB，请手动填写。' : '待确认上传。仅提取首页文字，不保留原件。';
     }
     ready();
-    file.addEventListener('change',ready);
+    file.addEventListener('change',()=>{
+      if (file.files[0]) {
+        doi.value = title.value = '';
+        consent.node.checked = false;
+      }
+      ready();
+    });
     consent.node.addEventListener('change',ready);
     body.append(field('选择 PDF',file), consent.label, read, status, field('DOI',doi),field('题名',title));
     for (const [editor,caption] of [[title,'按题名检索'],[doi,'按 DOI 检索']]) {
@@ -420,14 +431,14 @@
     const {params,state,results,signal:local} = latest;
     const rows = [...outside.children];
     const dois = data.items.map(item=>normalizeDoi(item.doi));
-    const titles = new Set(latest.data.items.map(item=>normalizeTitle(item.title)));
+    const titles = data.items.map(item=>item.title).filter(title=>title && title.length<=500 && !/[\u0000-\u001f\u007f-\u009f]/.test(title)).slice(0,24);
     const clean = () => results.querySelectorAll('.lab-external').forEach(item=>item.remove());
     signal.addEventListener('abort',clean,{once:true});
-    let matches = {};
-    if (dois.some(Boolean)) {
+    let matches = {}, titleMatches = [];
+    if (dois.some(Boolean) || titles.length) {
       try {
-        const body = {dataset:params.get('dataset'),revision:Number(params.get('revision')),dois:dois.filter(Boolean).slice(0,100)};
-        ({matches} = await api('works/local-matches',json(body,signal)));
+        const body = {dataset:params.get('dataset'),revision:Number(params.get('revision')),dois:dois.filter(Boolean).slice(0,100),titles};
+        ({matches,titleMatches=[]} = await api('works/local-matches',json(body,signal)));
       } catch { /* External versions stay visible if the local check failed. */ }
     }
     if (signal.aborted || local.aborted) return;
@@ -447,8 +458,15 @@
           link.textContent = '相同 DOI · 查看站内记录';
           row.append(link);
         }
-      } else if (titles.has(normalizeTitle(data.items[index].title))) {
-        row.append(hint('与站内题名相同，缺少一致的 DOI，保留为疑似重复记录。'));
+      } else {
+        const title = normalizeTitle(data.items[index].title);
+        const possible = title && [...latest.data.items,...titleMatches].find(item=>
+          normalizeTitle(item.title)===title && (!dois[index] || !normalizeDoi(item.doi)));
+        if (possible) {
+          const link = workLink(possible,state);
+          link.textContent = '查看同题名站内记录';
+          row.append(hint('同题名记录缺少 DOI，保留为疑似重复记录。'),link);
+        }
       }
     }
     if (grouped) document.querySelector('#external-search-status').append(' · ' + grouped + ' 项已合并至站内结果');
@@ -494,7 +512,7 @@
             const text = interest.value.trim();
             load('PUT',{enabled:toggle.node.checked,interest:text,muted:pref.muted.filter(term=>term!==text || text===pref.interest)});
           }),button('重置',()=>load('DELETE'),'lab-text-button'));
-          body.append(toggle.label,field('兴趣词',interest),actions);
+          body.append(toggle.label,hint('开启后也会参考你关注的学者和公开专题。'),field('兴趣词',interest),actions);
           if (pref.muted.length) body.append(hint('已减少推荐 · '+pref.muted.join('、')));
         } else {
           const account = elem('a','lab-link','登录后按兴趣与收藏推荐');

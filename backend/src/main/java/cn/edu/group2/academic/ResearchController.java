@@ -21,8 +21,11 @@ public class ResearchController {
     private final Cache<String, AtomicInteger> quotas=Caffeine.newBuilder()
         .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(10000).build();
 
+    private final jakarta.validation.Validator validator;
+
     ResearchController(AuthService auth,ResearchRelations relations,ResearchGraphService graph,
-                       FulltextRequests requests,ResearchReports reports) {
+                       FulltextRequests requests,ResearchReports reports,jakarta.validation.Validator validator) {
+        this.validator=validator;
         this.auth=auth; this.relations=relations; this.graph=graph; this.requests=requests; this.reports=reports;
     }
 
@@ -48,7 +51,7 @@ public class ResearchController {
         return relations.desk(auth.require(request),state,page);
     }
 
-    record Batch(@NotEmpty @Size(max=25) List<ResearchRelations.@Valid @NotNull Review> items) {}
+    record Batch(@NotEmpty @Size(max=25) List<ResearchRelations.Review> items) {}
 
     @PostMapping("/reviews")
     Object review(@Valid @RequestBody Batch batch,HttpServletRequest request) {
@@ -56,6 +59,11 @@ public class ResearchController {
         var results=new ArrayList<Object>();
         // Independent service transactions so one stale row never rolls back another decision.
         for(var decision:batch.items()) {
+            if(decision==null||!validator.validate(decision).isEmpty()) {
+                results.add(Map.of("id",decision==null?"":Objects.toString(decision.id(),""),"status",400,
+                    "error","请检查记录编号、修订号、处理动作、说明和证据地址"));
+                continue;
+            }
             try {results.add(relations.review(decision,actor));}
             catch(ApiException e) {results.add(Map.of("id",decision.id(),"status",e.status,"error",e.getMessage()));}
         }

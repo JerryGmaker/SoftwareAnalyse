@@ -24,10 +24,12 @@ public class Subscriptions {
     private final WorkspaceEvents events;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final PaperConnectionsController connections;
     Subscriptions(AuthService auth,Db db,CatalogService catalog,LibraryService library,CatalogReleaseService releases,
-                  WorkspaceEvents events,ObjectMapper json,TransactionTemplate tx) {
+                  WorkspaceEvents events,ObjectMapper json,TransactionTemplate tx,PaperConnectionsController connections) {
         this.auth=auth;this.db=db;this.catalog=catalog;this.library=library;this.releases=releases;
         this.events=events;this.json=json;this.tx=tx;
+        this.connections=connections;
     }
 
     record Save(@NotBlank @Size(max=100) String name,@NotBlank @Size(max=8000) String query,
@@ -47,12 +49,15 @@ public class Subscriptions {
     }
     private String validate(String query) {
         var params=parse(query);
-        if (!params.containsKey("trackedWork")) return library.validatedQuery(params);
-        String tracked=SearchCriteria.scalar(params,"trackedWork","");
+        boolean citations=params.containsKey("citedWork");
+        if (!citations&&!params.containsKey("trackedWork")) return library.validatedQuery(params);
+        String field=citations?"citedWork":"trackedWork";
+        if (!Set.of(field,"dataset","revision").containsAll(params.keySet())) throw ApiException.bad("单篇追踪不能混用检索条件");
+        String tracked=SearchCriteria.scalar(params,field,"");
         String dataset=SearchCriteria.scalar(params,"dataset","real");
         if (!tracked.matches("[a-zA-Z0-9_-]{1,36}")||!Set.of("real","demo").contains(dataset)) throw ApiException.bad("追踪成果编号无效");
-        db.one("SELECT id FROM work WHERE id=? AND simulated=? AND lifecycle_state<>'DELETED'",tracked,dataset.equals("demo"));
-        return "trackedWork="+tracked+"&dataset="+dataset;
+        db.one("SELECT id FROM work WHERE id=? AND simulated=? AND lifecycle_state<>'DELETED'"+(citations?" AND type='PAPER'":""),tracked,dataset.equals("demo"));
+        return field+"="+tracked+"&dataset="+dataset;
     }
     @PostMapping("/subscriptions/save") @Transactional
     Object save(HttpServletRequest req,@RequestBody @Valid Save input) {
@@ -121,6 +126,7 @@ public class Subscriptions {
                     var params=parse(sub.get("queryString").toString());
                     String dataset=SearchCriteria.scalar(params,"dataset","real");
                     String tracked=params.getFirst("trackedWork");
+                    String cited=params.getFirst("citedWork");
                     var versions=db.rows("""
                         SELECT DISTINCT revision FROM work_revision WHERE revision>? AND revision<=? AND simulated=?
                         ORDER BY revision LIMIT 20
@@ -128,6 +134,12 @@ public class Subscriptions {
                     for (var version:versions) {
                         long release=number(version,"revision");
                         if (release<releases.firstAvailableRevision()) continue;
+                        if (cited!=null) {
+                            for (String id:connections.newCitations(cited,release,dataset.equals("demo")))
+                                events.publish(user,"SUBSCRIPTION",id,"citation:"+release,"站内论文新增引用 · R"+release,
+                                    "./?work="+id+"&dataset="+dataset+"&revision="+release,sub.get("name").toString());
+                            continue;
+                        }
                         List<Map<String,Object>> matched;
                         if (tracked!=null) {
                             matched=db.rows("SELECT id,lifecycle_state,revision FROM work_revision WHERE id=? AND revision=? AND simulated=?",
@@ -178,8 +190,30 @@ public class Subscriptions {
         return Map.of("failed",failed);
     }
 
+    // Filter before counting and pagination so inaccessible messages don't leave gaps or inflate totals.
+    private static final String ACTIVITY="""
+         AND event_dataset=? AND (
+          (category='RESEARCH' AND EXISTS (
+            SELECT 1 FROM reading_list l JOIN reading_list_follow f ON f.list_id=l.id
+            WHERE l.id=desk_message.event_object AND l.visibility='PUBLIC' AND l.dataset=desk_message.event_dataset
+              AND f.user_id=desk_message.user_id))
+          OR (category IN ('TASK','INVITE','INTERACTION') AND EXISTS (
+            SELECT 1 FROM team_member m JOIN research_team t ON t.id=m.team_id
+            WHERE t.id=desk_message.event_object AND t.dataset=desk_message.event_dataset
+              AND m.user_id=desk_message.user_id AND (m.state='ACTIVE' OR (desk_message.category='INVITE' AND m.state='INVITED'))))
+          OR (category='INTERACTION' AND EXISTS (
+            SELECT 1 FROM forum_post p WHERE p.id=desk_message.event_object AND p.dataset=desk_message.event_dataset
+              AND p.state='LIVE' AND NOT EXISTS (SELECT 1 FROM interaction_block b
+                WHERE (b.owner_id=desk_message.user_id AND b.target_id=p.author_id)
+                   OR (b.target_id=desk_message.user_id AND b.owner_id=p.author_id))))
+          OR (category='SUBSCRIPTION' AND EXISTS (
+            SELECT 1 FROM work w WHERE w.id=desk_message.event_object AND w.lifecycle_state<>'DELETED' AND w.simulated=?))
+         )
+        """;
+
     @GetMapping("/inbox")
     Object inbox(HttpServletRequest req,@RequestParam(defaultValue="") String category,
+                 @RequestParam(defaultValue="false") boolean activity,@RequestParam(defaultValue="") String dataset,
                  @RequestParam(defaultValue="false") boolean unread,@RequestParam(defaultValue="0") int page) {
         String user=auth.require(req).id();
         if (page<0||page>10000) throw ApiException.bad("页码无效");
@@ -187,13 +221,20 @@ public class Subscriptions {
         String where=" WHERE user_id=?"+(category.isBlank()?"":" AND category=?")+(unread?" AND read_at IS NULL":"");
         var args=new ArrayList<Object>();args.add(user);
         if (!category.isBlank()) args.add(category);
+        if (activity) {
+            if (!Set.of("demo","real").contains(dataset)) throw ApiException.bad("请选择动态的数据集");
+            where+=ACTIVITY;
+            args.add(dataset);args.add(dataset.equals("demo"));
+        }
         long count=db.count("SELECT COUNT(*) FROM desk_message"+where,args.toArray());
+        long unreadCount=activity?db.count("SELECT COUNT(*) FROM desk_message"+where+" AND read_at IS NULL",args.toArray()):
+            db.count("SELECT COUNT(*) FROM desk_message WHERE user_id=? AND read_at IS NULL",user);
         args.add(page*20);
         var items=db.rows("SELECT id,category,title,href,reasons,created_at,read_at,delivery_state,attempts FROM desk_message"+where+
             " ORDER BY created_at DESC,id LIMIT 20 OFFSET ?",args.toArray());
         for (var item:items) item.put("reasons",json.readTree(item.get("reasons").toString()));
         return Map.of("items",items,"total",count,"page",page,"size",20,
-            "unread",db.count("SELECT COUNT(*) FROM desk_message WHERE user_id=? AND read_at IS NULL",user),
+            "unread",unreadCount,
             "muted",db.rows("SELECT category FROM desk_mute WHERE user_id=?",user).stream().map(r->r.get("category")).toList());
     }
     @PostMapping("/inbox/read")

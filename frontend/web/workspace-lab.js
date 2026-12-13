@@ -165,6 +165,10 @@ export async function mountLab(host,view) {
       if (plan) article.append(muted([plan.dueDate?'截止 '+plan.dueDate:'',plan.todo].filter(Boolean).join(' · ')));
       const bar=controls();
       if (item.workId) bar.append(link('查看成果',workLink(item)),link('追踪更正','account.html?'+params({dataset:item.simulated?'demo':'real',query:params({trackedWork:item.workId,dataset:item.simulated?'demo':'real'})})+'#subscriptions'));
+      if (item.workType==='PAPER') {
+        const dataset=item.simulated?'demo':'real';
+        bar.append(link('追踪被引','account.html?'+params({dataset,query:params({citedWork:item.workId,dataset})})+'#subscriptions'));
+      }
       if (item.importFormat) bar.append(action(view,'删除私人资料',async()=>{
         if (!confirm('删除这份私人资料及其所有笔记和计划？')) return;
         await api(root+'/imports/'+item.id,{method:'DELETE'});selected.delete(item.id);await reload('已删除。');

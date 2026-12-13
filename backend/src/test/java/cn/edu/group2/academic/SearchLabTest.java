@@ -24,6 +24,7 @@ class SearchLabTest {
     @Autowired CatalogService catalog;
     @Autowired SearchTools tools;
     @Autowired SearchIntent intent;
+    @Autowired SearchFeed feed;
     @Autowired ConceptIndex index;
     @Autowired ObjectMapper json;
     @Autowired Db db;
@@ -59,8 +60,10 @@ class SearchLabTest {
             assertTrue(rules.warnings().getFirst().contains("开源代码暂无可靠筛选依据"));
             assertEquals("rules",intent.parse(request).mode());
             assertEquals("fallback",smart.parse(new SearchIntent.Input("找2025至2023年的论文",true)).mode());
-            for(String id:List.of("10.99999/course.defects.27","https://doi.org/10.99999/example","arXiv:2401.01234","2401.12345v1"))
+            for(String id:List.of("10.99999/course.defects.27","https://doi.org/10.99999/example","arXiv:2401.01234","2401.12345v1")) {
                 assertEquals(Map.of("q",id),smart.parse(new SearchIntent.Input(id,true)).filters());
+                assertTrue(agent.expand(id).isEmpty());
+            }
             assertEquals(0,calls.get());
             assertEquals("model",smart.parse(request).mode());
             assertEquals(1,calls.get());
@@ -75,6 +78,8 @@ class SearchLabTest {
                 assertEquals("fallback",plan.mode(),invalid);
                 assertEquals(rules.filters(),plan.filters());
             }
+            response.set("{\"filters\":{\"q\":\"test\",\"type\":\"PAPER\"}}");
+            assertEquals("fallback",smart.parse(new SearchIntent.Input("test",true)).mode());
             code.set(429);
             assertEquals("fallback",smart.parse(request).mode());
             code.set(200);
@@ -106,6 +111,12 @@ class SearchLabTest {
         assertTrue(tools.complete("10.77777/"+term,"demo",version).isEmpty());
         var match=json.valueToTree(tools.matches(new SearchTools.DoiSet("demo",version,List.of("https://doi.org/10.77777/"+term))));
         assertTrue(match.path("matches").has("10.77777/"+term));
+        for(String dataset:List.of("demo","real")) {
+            var titles=List.of(record.title().toUpperCase(Locale.ROOT));
+            var checked=json.valueToTree(tools.matches(new SearchTools.DoiSet(dataset,version,List.of(),titles)));
+            assertEquals(dataset.equals("demo")?1:0,checked.path("titleMatches").size());
+            assertTrue(json.valueToTree(tools.matches(new SearchTools.DoiSet(dataset,old,List.of(),titles))).path("titleMatches").isEmpty());
+        }
         var p=new LinkedMultiValueMap<String,String>();
         p.set("dataset","demo");p.set("field",field);p.set("to","2024");p.set("q",term);
         assertEquals(1,json.valueToTree(tools.relax(p)).at("/options/0/total").asInt());
@@ -126,6 +137,42 @@ class SearchLabTest {
         var fallback=json.valueToTree(new ConceptIndex(db,catalog,false).hybrid(p));
         assertEquals("keyword",fallback.path("mode").asText());
         assertEquals(record.doi(),fallback.at("/items/0/item/doi").asText());
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void onlyActiveFollowsAndPublicListsInThisDatasetInfluenceRecommendations() {
+        var user=db.one("SELECT id FROM app_user WHERE username='reader'").get("id").toString();
+        var other=db.one("SELECT id FROM app_user WHERE username='admin'").get("id").toString();
+        var scope=catalog.query("","PAPER","","","",null,null,"demo","year",0,6,null).withoutRetracted(true);
+        var filter=catalog.filter(scope);
+        var paper=db.rows("SELECT w.id,c.scholar_id FROM work_revision w JOIN contributor_revision c "+
+            "ON c.work_id=w.id AND c.revision=w.revision WHERE "+filter.sql()+
+            " AND c.scholar_id IS NOT NULL AND c.role='AUTHOR' ORDER BY w.id LIMIT 1",filter.args().toArray()).getFirst();
+        String sub=Db.id(), list=Db.id(), id=paper.get("scholarId").toString();
+        db.update("INSERT INTO desk_subscription(id,user_id,name,query_string,mode,start_revision,last_revision,created_at) "+
+            "VALUES(?,?,?,?, 'LATEST',0,0,0)",sub,user,"follow","dataset=demo&scholar="+id);
+        db.update("INSERT INTO reading_list(id,owner_id,title,introduction,dataset,catalog_revision,updated_at,visibility) "+
+            "VALUES(?,?,?,'','demo',?,0,'PUBLIC')",list,other,"Public list",scope.revision());
+        db.update("INSERT INTO reading_list_item(list_id,work_id,ordinal,recommendation) VALUES(?,?,1,'')",list,paper.get("id"));
+        db.update("INSERT INTO reading_list_follow(list_id,user_id) VALUES(?,?)",list,user);
+        assertFalse(reasons(user).contains("关注"));
+        for(String actor:List.of(user,other)) db.update("INSERT INTO search_preference(user_id,simulated,enabled,interest,muted) "+
+            "VALUES(?,TRUE,TRUE,'','')",actor);
+        assertTrue(reasons(user).contains("关注学者"));
+        assertFalse(reasons(other).contains("关注"));
+        db.update("UPDATE desk_subscription SET paused=TRUE WHERE id=?",sub);
+        assertTrue(reasons(user).contains("关注专题 · Public list"));
+        db.update("UPDATE reading_list SET visibility='PRIVATE' WHERE id=?",list);
+        assertFalse(reasons(user).contains("关注"));
+        db.update("UPDATE desk_subscription SET paused=FALSE, query_string=? WHERE id=?","dataset=real&scholar="+id,sub);
+        assertFalse(reasons(user).contains("关注"));
+        db.update("UPDATE desk_subscription SET query_string=? WHERE id=?","dataset=demo&scholar="+id,sub);
+        db.update("UPDATE search_preference SET muted=? WHERE user_id=?","学者 "+id,user);
+        assertFalse(reasons(user).contains("关注"));
+    }
+
+    private String reasons(String user) {
+        return json.valueToTree(feed.recommendations(user,"demo",null)).path("items").toString();
     }
 
     @Test void pdfCandidateUsesOnlyTheFirstPage() throws Exception {

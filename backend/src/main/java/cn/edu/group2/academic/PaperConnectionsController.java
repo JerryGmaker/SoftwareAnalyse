@@ -75,6 +75,50 @@ public class PaperConnectionsController {
         return keys;
     }
 
+    // An incoming edge can appear even if the target paper has no revision in this release.
+    // Compare the citing paper against its previous version to suppress title-only updates.
+    List<String> newCitations(String id,long release,boolean simulated) {
+        String target=identities.resolve(id,release);
+        var rows=db.rows("""
+            SELECT doi FROM work_revision WHERE id=? AND simulated=? AND type='PAPER' AND lifecycle_state<>'DELETED'
+            AND revision<=? AND (valid_to IS NULL OR valid_to>?)
+            """,target,simulated,release,release);
+        if (rows.isEmpty()) return List.of();
+        var paper=new Paper(target,release,release,simulated,Objects.toString(rows.getFirst().get("doi"),""),"");
+        var keys=referenceKeys(paper);
+        if (keys.isEmpty()) return List.of();
+        var args=paper.scope();
+        args.add(release);
+        String sql="""
+            SELECT w.id,w.details_json,prior.details_json AS previous_details
+            FROM work_revision w LEFT JOIN work_revision prior ON prior.id=w.id AND prior.valid_to=w.revision
+              AND prior.lifecycle_state<>'DELETED'
+            WHERE w.lifecycle_state='ACTIVE' AND w.details_json LIKE '%"references"%' AND
+            """+VISIBLE+" AND w.revision=?";
+        if (postgres) {
+            sql+=" AND academic_reference_keys(w.details_json) && ARRAY["+marks(keys)+"]::text[]";
+            args.addAll(keys);
+        }
+        return db.jdbc.query(sql,(ResultSetExtractor<List<String>>) rs -> {
+            var result=new ArrayList<String>();
+            while (rs.next()) {
+                if (cites(rs.getString("details_json"),keys)&&!cites(rs.getString("previous_details"),keys))
+                    result.add(rs.getString("id"));
+            }
+            return result;
+        },args.toArray());
+    }
+
+    private boolean cites(String details,Set<String> keys) {
+        if (details==null) return false;
+        for (var ref:json.readTree(details).path("paperAccess").path("references")) {
+            String doi=ref.path("doi").asText("").strip();
+            if (keys.contains(doi.isEmpty()?"o:"+ref.path("openAlexId").asText("").strip():"d:"+ImportService.normalizeDoi(doi)))
+                return true;
+        }
+        return false;
+    }
+
     private List<Map<String,Object>> citing(Paper paper) {
         Set<String> keys = referenceKeys(paper);
         if (keys.isEmpty()) return List.of();

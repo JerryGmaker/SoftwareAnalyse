@@ -16,11 +16,29 @@ public class ResearchGraphService {
         this.db=db;this.catalog=catalog;this.records=records;this.connections=connections;
     }
 
-    private List<Map<String,Object>> people(Object id,Object revision) {
-        return db.rows("""
-            SELECT DISTINCT scholar_id,name,role FROM contributor_revision WHERE work_id=? AND revision=?
-            ORDER BY name,scholar_id,role LIMIT 100
-            """,id,revision);
+    // Resolve signatures from the same public catalog snapshot as every visible edge.
+    private void attachContributors(Map<String,Object> work,List<Map<String,Object>> records,
+                                    List<Map<String,Object>> references,List<Map<String,Object>> citing,long revision) {
+        var people=new LinkedHashMap<String,List<Map<String,Object>>>();
+        work.put("contributors",people.computeIfAbsent(text(work.get("id")),k->new ArrayList<>()));
+        for(var row:records) if(row.get("other") instanceof Map<?,?> other)
+            row.put("contributors",people.computeIfAbsent(text(other.get("id")),k->new ArrayList<>()));
+        for(var group:List.of(references,citing)) for(var row:group) {
+            row.put("type","PAPER");
+            row.put("contributors",people.computeIfAbsent(text(row.get("id")),k->new ArrayList<>()));
+        }
+        var ids=new ArrayList<>(people.keySet());
+        for(int offset=0;offset<ids.size();offset+=200) {
+            var args=new ArrayList<Object>(List.of(revision,revision,work.get("simulated")));
+            var batch=ids.subList(offset,Math.min(ids.size(),offset+200));
+            args.addAll(batch);
+            for(var row:db.rows("""
+                SELECT c.work_id,c.scholar_id,c.name,c.role FROM contributor_revision c
+                JOIN work_revision w ON w.id=c.work_id AND w.revision=c.revision
+                WHERE w.revision<=? AND (w.valid_to IS NULL OR w.valid_to>?) AND w.simulated=?
+                AND w.lifecycle_state<>'DELETED' AND w.id IN (%s) ORDER BY c.work_id,c.position
+                """.formatted(marks(batch.size())),args.toArray())) people.get(text(row.remove("workId"))).add(row);
+        }
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -32,15 +50,15 @@ public class ResearchGraphService {
         long revision=num(detail,"revision");
         id=text(detail.get("id"));
         var work=records.visible(id,revision);
-        work.put("contributors",people(id,work.get("contentRevision")));
         work.put("venue",detail.get("venue"));
         var approved=records.approved(id,revision);
         var result=new LinkedHashMap<String,Object>();
         result.put("revision",revision);result.put("dataset",dataset);result.put("work",work);
         result.put("records",approved);
-        for(var row:approved) if(row.get("other") instanceof Map<?,?> other)
-            row.put("contributors",people(other.get("id"),other.get("contentRevision")));
-        if(!work.get("type").equals("PAPER")) return result;
+        if(!work.get("type").equals("PAPER")) {
+            attachContributors(work,approved,List.of(),List.of(),revision);
+            return result;
+        }
         var access=(Map<String,Object>)detail.get("paperAccess");
         var refs=(List<Map<String,Object>>)access.get("references");
         var cited=new LinkedHashMap<String,Map<String,Object>>();
@@ -68,7 +86,9 @@ public class ResearchGraphService {
                 """.formatted(marks(cited.size())),args.toArray())) cited.get(text(matched.get("id"))).putAll(matched);
         }
         var incoming=connections.evidence(detail,revision,page);
-        result.put("references",cited.values().stream().filter(row->row.containsKey("id")).toList());
+        var references=cited.values().stream().filter(row->row.containsKey("id")).toList();
+        attachContributors(work,approved,references,(List<Map<String,Object>>)incoming.get("items"),revision);
+        result.put("references",references);
         result.put("unmatched",outside);
         result.put("referencesState",access.get("referencesState"));
         result.put("referenceTotal",access.get("referenceTotal"));

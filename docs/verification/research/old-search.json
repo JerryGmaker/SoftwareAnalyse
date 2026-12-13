@@ -1,0 +1,307 @@
+{
+  "environment": "Windows-10-10.0.26300-SP0",
+  "revision": 50,
+  "routes": {
+    "chinese_hot": "/api/works?dataset=demo&q=%E6%A3%80%E7%B4%A2&size=10&preferExact=true&revision=50",
+    "english_phrase": "/api/works?dataset=demo&q=machine+learning&size=10&preferExact=true&revision=50",
+    "rare": "/api/works?dataset=demo&q=00005&size=10&preferExact=true&revision=50",
+    "doi": "/api/works?dataset=demo&q=10.99999%2Fdemo.5&size=10&preferExact=true&revision=50",
+    "author_institution": "/api/works?dataset=demo&type=PAPER&author=%E6%9E%97%E7%9F%A5%E8%BF%9C&institution=I1&from=2019&to=2024&size=10&revision=50",
+    "boolean": "/api/works?dataset=demo&booleanQuery=%E8%BD%AF%E4%BB%B6+AND+%E6%9E%B6%E6%9E%84+AND+NOT+%E5%B9%B6%E5%8F%91&size=10&revision=50",
+    "deep": "/api/works?dataset=demo&page=500&size=10&revision=50",
+    "empty": "/api/works?dataset=demo&q=neverindexed9999999&size=10&preferExact=true&revision=50"
+  },
+  "results": {
+    "chinese_hot": {
+      "revision": 50,
+      "total": 10000,
+      "page": 0,
+      "ids": [
+        "00cdd897-4660-448c-a136-1dbb95574e0a",
+        "020572c3-6b49-491f-b505-f3179e4333e0",
+        "02070bd6-fc36-42b2-8fdc-f17d140ff5b2",
+        "02ba35cd-bbc3-4380-860d-dd21bddb0aa2",
+        "02cb068f-fddb-4078-8e18-112d09bf4dcf",
+        "041a997a-af91-4392-858b-96c1f7abf7e4",
+        "05dc6c7f-fe3f-42bd-a752-280329810526",
+        "0652a436-81e3-47a5-8d5a-374998cd89c5",
+        "06ed78fa-5dc9-4cb7-907a-13d1b6ea7dd6",
+        "07076e68-9aaa-45a5-aa34-6a915dedb449"
+      ]
+    },
+    "english_phrase": {
+      "revision": 50,
+      "total": 1250,
+      "page": 0,
+      "ids": [
+        "0070a926-d2a3-49ea-8660-907c5f6d4f3c",
+        "00a4ca94-8725-48e6-be48-fa0b1c3cf6f2",
+        "0104e8ca-3fad-4721-886e-1c6832632c7b",
+        "01938969-2ce4-46ab-833a-1c68c77bb56f",
+        "01ba963b-4d90-4a47-a803-1f58e7f1aa6a",
+        "01d9238a-8768-4e2b-9334-0d25a8ff6193",
+        "01f4584b-8fc7-43ad-a862-c1e94cca84bf",
+        "0205372e-9dff-4a01-ba54-c1fb82ffbcd6",
+        "021c7d4c-462d-4615-bff4-acd8925b7755",
+        "02466fb8-b771-4b17-9ec8-35066950cf63"
+      ]
+    },
+    "rare": {
+      "revision": 50,
+      "total": 1,
+      "page": 0,
+      "ids": [
+        "c2b31316-9a7a-458e-b951-3849fa94567c"
+      ]
+    },
+    "doi": {
+      "revision": 50,
+      "total": 1,
+      "page": 0,
+      "ids": [
+        "c2b31316-9a7a-458e-b951-3849fa94567c"
+      ]
+    },
+    "author_institution": {
+      "revision": 50,
+      "total": 1185,
+      "page": 0,
+      "ids": [
+        "2c294064-68be-4a3e-a6fe-593e8dcd18cf",
+        "38204a64-45ed-40d0-9ee4-f78e082fde6f",
+        "39693ab6-b5eb-4f66-8f62-bbc0d6282e54",
+        "3d00c8a9-cdd6-4bad-90f8-f38e4b9bf272",
+        "53d554d4-0eac-4d20-b759-ee78768335fc",
+        "5537414c-7898-47ec-8fca-d453a8990a4d",
+        "56f7df2d-99a3-44f5-a864-b2ee3beb4a42",
+        "683b429a-454f-4b0c-afc8-2e15a0b0ebf1",
+        "6c281ecc-a19b-4620-81c6-392f4dc056a8",
+        "7b31d191-ef9b-4094-ac99-478df2582919"
+      ]
+    },
+    "boolean": {
+      "revision": 50,
+      "total": 1250,
+      "page": 0,
+      "ids": [
+        "002d6610-874d-4db1-8b9a-6e07a4fa1f1a",
+        "00bd4a1d-65a9-4417-b935-0671d6e5e1f6",
+        "00c38149-f18d-475f-8acc-6cc68b5463c0",
+        "01092a5b-30a5-4d8e-9375-47a1cd1b9711",
+        "011995a3-9318-43b2-80eb-f355ea41f981",
+        "012b0bc5-bb21-41dc-bbda-66323a1813e2",
+        "01452124-bc50-4166-ab5c-26a4ba76a6e9",
+        "016bb038-48a6-4945-9451-bc664c99654e",
+        "01c28916-8f3d-42cf-8700-2bf23e6baa2f",
+        "029f21a4-16ed-4318-a90f-15b93fa00e3f"
+      ]
+    },
+    "deep": {
+      "revision": 50,
+      "total": 10000,
+      "page": 500,
+      "ids": [
+        "01bc2f4d-f096-41f1-82ea-29de5c737469",
+        "024ae79b-f337-4f6b-a27a-d94b40cfaca5",
+        "05c4d465-220f-4e58-804c-95c9737756da",
+        "06608af8-0e3f-4659-a235-c85afafdb5bb",
+        "06e5a8d7-08c0-4ab8-a6f2-d6d71bd7b978",
+        "07929735-52f9-408d-a260-ba26eaeab1d7",
+        "084f319c-cd6a-48fc-a75a-68a158f286db",
+        "0adda3fb-f1d6-4b06-a4ad-c9f2e8d4e816",
+        "0bebab86-c489-44ea-b3ef-0b2a38386e0e",
+        "0cae4237-eb44-4174-8a7e-262eb6348a08"
+      ]
+    },
+    "empty": {
+      "revision": 50,
+      "total": 0,
+      "page": 0,
+      "ids": []
+    }
+  },
+  "metrics": {
+    "cold/browse": {
+      "n": 1,
+      "p50_ms": 53.178,
+      "p95_ms": 53.178,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/chinese_hot": {
+      "n": 1,
+      "p50_ms": 268.187,
+      "p95_ms": 268.187,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/english_phrase": {
+      "n": 1,
+      "p50_ms": 948.801,
+      "p95_ms": 948.801,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/rare": {
+      "n": 1,
+      "p50_ms": 40.713,
+      "p95_ms": 40.713,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/doi": {
+      "n": 1,
+      "p50_ms": 52.577,
+      "p95_ms": 52.577,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/author_institution": {
+      "n": 1,
+      "p50_ms": 339.088,
+      "p95_ms": 339.088,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/boolean": {
+      "n": 1,
+      "p50_ms": 3962.405,
+      "p95_ms": 3962.405,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/deep": {
+      "n": 1,
+      "p50_ms": 49.299,
+      "p95_ms": 49.299,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/empty": {
+      "n": 1,
+      "p50_ms": 48.83,
+      "p95_ms": 48.83,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/statistics": {
+      "n": 1,
+      "p50_ms": 1531.292,
+      "p95_ms": 1531.292,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/chinese_hot": {
+      "n": 100,
+      "p50_ms": 18.806,
+      "p95_ms": 34.002,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/english_phrase": {
+      "n": 100,
+      "p50_ms": 13.107,
+      "p95_ms": 22.394,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/rare": {
+      "n": 100,
+      "p50_ms": 10.628,
+      "p95_ms": 23.007,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/doi": {
+      "n": 100,
+      "p50_ms": 8.287,
+      "p95_ms": 25.584,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/author_institution": {
+      "n": 100,
+      "p50_ms": 10.223,
+      "p95_ms": 17.165,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/boolean": {
+      "n": 100,
+      "p50_ms": 11.627,
+      "p95_ms": 20.126,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/deep": {
+      "n": 100,
+      "p50_ms": 10.892,
+      "p95_ms": 17.244,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/empty": {
+      "n": 100,
+      "p50_ms": 10.477,
+      "p95_ms": 14.616,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/chinese_hot": {
+      "n": 100,
+      "p50_ms": 65.106,
+      "p95_ms": 125.289,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/english_phrase": {
+      "n": 100,
+      "p50_ms": 57.249,
+      "p95_ms": 129.726,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/rare": {
+      "n": 100,
+      "p50_ms": 53.255,
+      "p95_ms": 114.132,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/doi": {
+      "n": 100,
+      "p50_ms": 39.529,
+      "p95_ms": 82.581,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/author_institution": {
+      "n": 100,
+      "p50_ms": 29.273,
+      "p95_ms": 52.392,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/boolean": {
+      "n": 100,
+      "p50_ms": 30.665,
+      "p95_ms": 58.294,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/deep": {
+      "n": 100,
+      "p50_ms": 32.523,
+      "p95_ms": 62.213,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/empty": {
+      "n": 100,
+      "p50_ms": 32.412,
+      "p95_ms": 56.938,
+      "errors": 0,
+      "timeouts": 0
+    }
+  }
+}

@@ -41,7 +41,7 @@ public class ResearchRelations {
 
     Map<String,Object> visible(String id,long revision) {
         var rows=db.rows("""
-            SELECT id,title,type,year,doi,revision AS content_revision,lifecycle_state,simulated
+            SELECT id,title,type,year,doi,venue,revision AS content_revision,lifecycle_state,simulated
             FROM work_revision WHERE id=? AND revision<=? AND (valid_to IS NULL OR valid_to>?) AND lifecycle_state<>'DELETED'
             """,identities.resolve(id,revision),revision,revision);
         return rows.isEmpty()?null:rows.getFirst();

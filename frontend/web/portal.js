@@ -450,7 +450,7 @@
       controls.append(routeLink('扩展检索', { variant: data.searchGlossaryVariants, page: null }, 'page-link'));
     } else if (data.searchAgentEnabled && query && query.length <= 160) {
       const button = el('button', 'secondary-button', '扩展检索');
-      const status = el('span');
+      const status = el('span', '', '点击扩展会将本次检索词发送给配置的翻译或模型服务。');
       status.setAttribute('role', 'status');
       button.type = 'button';
       button.addEventListener('click', async () => {

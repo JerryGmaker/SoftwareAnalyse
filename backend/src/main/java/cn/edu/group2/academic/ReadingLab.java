@@ -38,7 +38,7 @@ public class ReadingLab {
     // Removing a bookmark never strands a private note, plan, topic or merge in an invisible record.
     private static final String RESOURCES="""
         SELECT e.work_id AS id,w.id AS work_id,w.title,w.doi,w.revision,w.year,w.simulated,l.folder,l.tags,COALESCE(l.saved_at,0) AS created_at,
-               '' AS author_text,NULL AS import_format,r.progress AS reading_progress
+               '' AS author_text,NULL AS import_format,r.progress AS reading_progress,w.type AS work_type
         FROM (
           SELECT user_id,work_id FROM library_favorite WHERE user_id=?
           UNION SELECT user_id,entry_id FROM lab_note WHERE user_id=?
@@ -53,7 +53,7 @@ public class ReadingLab {
         LEFT JOIN library_reading r ON r.user_id=e.user_id AND r.work_id=e.work_id
         WHERE NOT EXISTS(SELECT 1 FROM lab_import i WHERE i.user_id=e.user_id AND i.id=e.work_id)
         UNION ALL
-        SELECT id,NULL,title,doi,NULL,publication_year,NULL,'','',created_at,author_text,import_format,NULL
+        SELECT id,NULL,title,doi,NULL,publication_year,NULL,'','',created_at,author_text,import_format,NULL,NULL
         FROM lab_import WHERE user_id=?
         """;
     private Map<String,Object> ownEntry(String user,String entry) {

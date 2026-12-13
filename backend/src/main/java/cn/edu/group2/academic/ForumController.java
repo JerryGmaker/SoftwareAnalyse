@@ -31,11 +31,20 @@ public class ForumController {
         return req.getHeader("Authorization")==null?"":auth.require(req).id();
     }
     @GetMapping Object feed(HttpServletRequest req,@RequestParam String dataset,
-                            @RequestParam(required=false) String workId){
+                            @RequestParam(required=false) String workId,@RequestParam(required=false) String postId){
         PublicRecords.demo(dataset);
         String me=current(req);
         var args=new ArrayList<Object>(List.of(me,me,dataset,me,me));
         if(workId!=null)args.add(workId);
+        // Prefer a linked reply and its parent even if the thread has left the recent feed.
+        // The same visibility predicate still applies to both rows.
+        String priority="";
+        if(postId!=null){
+            priority="CASE WHEN p.id=? THEN 0 WHEN p.id=(SELECT f.parent_id FROM forum_post f WHERE f.id=? AND f.dataset=p.dataset AND f.state='LIVE' "
+                +"AND NOT EXISTS (SELECT 1 FROM interaction_block b WHERE (b.owner_id=? AND b.target_id=f.author_id) "
+                +"OR (b.target_id=? AND b.owner_id=f.author_id))) THEN 1 ELSE 2 END,";
+            args.addAll(List.of(postId,postId,me,me));
+        }
         return db.rows("""
             SELECT p.id,p.parent_id,p.work_id,p.answer_id,p.edited_at,p.created_at,p.state,
                    CASE WHEN p.state='LIVE' THEN p.topic ELSE '' END AS topic,
@@ -47,7 +56,7 @@ public class ForumController {
             FROM forum_post p JOIN app_user u ON p.author_id=u.id WHERE p.dataset=?
             AND NOT EXISTS(SELECT 1 FROM interaction_block b WHERE
                 (b.owner_id=? AND b.target_id=p.author_id) OR (b.target_id=? AND b.owner_id=p.author_id))
-            """+(workId==null?"":" AND p.work_id=?")+" ORDER BY p.created_at DESC,p.id LIMIT 200",args.toArray());
+            """+(workId==null?"":" AND p.work_id=?")+" ORDER BY "+priority+"p.created_at DESC,p.id LIMIT 200",args.toArray());
     }
     private Map<String,Object> active(String id,String user) {
         var post=db.one("SELECT * FROM forum_post WHERE id=? AND state='LIVE' FOR UPDATE",id);
@@ -64,7 +73,7 @@ public class ForumController {
             if(!parent.get("dataset").equals(p.dataset()))throw ApiException.bad("回复与原帖数据集不一致");
             work=(String)parent.get("workId");
             title=(String)parent.get("topic");
-            if(!user.equals(parent.get("authorId")))events.publish((String)parent.get("authorId"),"INTERACTION",id,"1","讨论收到新回复","community.html?dataset="+p.dataset()+"&forum=1");
+            if(!user.equals(parent.get("authorId")))events.publish((String)parent.get("authorId"),"INTERACTION",id,"1","讨论收到新回复","community.html?dataset="+p.dataset()+"&forum=1&postId="+id);
         }
         if(work!=null)db.one("SELECT id FROM work WHERE id=? AND simulated=? AND lifecycle_state<>'DELETED'",work,demo);
         long now=Db.now();
@@ -89,6 +98,7 @@ public class ForumController {
                 else db.update("UPDATE forum_post SET body=?,edited_at=? WHERE id=?",reason(a),Db.now(),id);
             }
             case "ACCEPT" -> {
+                if(post.get("parentId")==null)throw ApiException.bad("只能采纳其他人的回答");
                 var parent=active((String)post.get("parentId"),me);
                 if (!parent.get("authorId").equals(me) || author.equals(me))throw ApiException.forbidden();
                 db.update("UPDATE forum_post SET answer_id=? WHERE id=?",id,post.get("parentId"));
@@ -117,11 +127,17 @@ public class ForumController {
     @GetMapping("/cases") Object cases(HttpServletRequest req){
         var me=auth.require(req);
         var rows=db.rows("""
-            SELECT c.id,c.state,c.filed_at,CASE WHEN p.author_id=? THEN 'AUTHOR' ELSE 'REPORTER' END AS perspective
+            SELECT c.id,c.state,c.filed_at,p.dataset,p.id AS post_id,
+                   CASE WHEN p.author_id=? OR (p.state='LIVE' AND NOT EXISTS(
+                       SELECT 1 FROM interaction_block b WHERE
+                         (b.owner_id=c.reporter_id AND b.target_id=p.author_id) OR
+                         (b.owner_id=p.author_id AND b.target_id=c.reporter_id)
+                   )) THEN p.topic ELSE '' END AS topic,
+                   CASE WHEN p.author_id=? THEN 'AUTHOR' ELSE 'REPORTER' END AS perspective
             FROM moderation_case c JOIN forum_post p ON p.id=c.post_id
             WHERE c.reporter_id=? OR (p.author_id=? AND c.state IN ('HIDE','RESTRICT','APPEAL','UPHELD','RESTORE'))
             ORDER BY c.filed_at DESC LIMIT 100
-            """,me.id(),me.id(),me.id());
+            """,me.id(),me.id(),me.id(),me.id());
         var blocks=db.rows("""
             SELECT b.target_id,u.display_name FROM interaction_block b JOIN app_user u ON u.id=b.target_id WHERE b.owner_id=?
             """,me.id());
@@ -158,7 +174,7 @@ public class ForumController {
                 db.update("UPDATE forum_post SET state=? WHERE id=? AND state<>'DELETED'",hidden?"HIDDEN":"LIVE",item.get("postId"));
             }
             for(var recipient:List.of(post.get("authorId"),item.get("reporterId")))
-                events.publish((String)recipient,"REVIEW",id,a.action(),"讨论处理状态已更新","community.html?forum=1");
+                events.publish((String)recipient,"REVIEW",id,a.action(),"讨论处理状态已更新","community.html?cases=1");
         }
         db.update("INSERT INTO moderation_log(id,case_id,actor_id,decision,basis,happened_at) VALUES(?,?,?,?,?,?)",
             Db.id(),id,me.id(),a.action(),reason(a),Db.now());

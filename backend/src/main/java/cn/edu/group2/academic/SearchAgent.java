@@ -31,7 +31,6 @@ final class SearchAgent {
         Preserve the discipline, constraints, names and technical meaning. Keep different possible senses
         separate. Do not invent terms, identifiers, articles or citations. Avoid boolean syntax and explanations.
         """;
-    private static final Pattern IDENTIFIER=Pattern.compile("(?i)^(?:https?://\\S+|(?:doi:\\s*)?10\\.\\d{4,9}/\\S+|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$");
     private static final Pattern LANGUAGE=Pattern.compile("[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}");
     private static final Map<String,Object> FORMAT=Map.of(
         "type","object","required",List.of("queries"),"additionalProperties",false,
@@ -113,7 +112,7 @@ final class SearchAgent {
         String query=Objects.toString(input,"").strip();
         if(!SearchExpansion.validVariant(query)) throw ApiException.bad("扩展检索需要 160 字以内的单行关键词");
         var terms=SearchTerms.query(query);
-        if(terms.isEmpty()||IDENTIFIER.matcher(query).matches()) return List.of();
+        if(terms.isEmpty()||SearchIntent.identifier(query)) return List.of();
         return cache.get(query,key->generate(key,terms));
     }
 

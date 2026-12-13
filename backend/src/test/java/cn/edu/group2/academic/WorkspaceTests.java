@@ -18,7 +18,9 @@ import tools.jackson.databind.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
     "spring.datasource.url=jdbc:h2:mem:workspace_tests;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=YEAR;DB_CLOSE_DELAY=-1",
     "spring.datasource.username=sa","spring.datasource.password=","app.demo=true","app.demo-count=64",
-    "management.server.port=0","app.crawl.worker-enabled=false","APP_MAIL_FROM=fixture@example.org"})
+    "management.server.port=0","app.crawl.worker-enabled=false","APP_MAIL_FROM=fixture@example.org",
+    "APP_PUBLIC_ORIGIN=https://workspace.example.org/","APP_ORCID_CLIENT_ID=fixture",
+    "APP_ORCID_CLIENT_SECRET=fixture","APP_ORCID_SANDBOX=true"})
 class WorkspaceTests {
     @LocalServerPort int port;
     @Autowired Db db;
@@ -28,6 +30,10 @@ class WorkspaceTests {
     @Autowired Subscriptions subscriptions;
     @Autowired DeskMail mail;
     @MockitoBean JavaMailSender sender;
+    @MockitoBean OrcidTransport orcid;
+    @Autowired CatalogRevisionStore revisions;
+    @Autowired CatalogReleaseService releases;
+    @Autowired org.springframework.transaction.support.TransactionTemplate tx;
     final HttpClient http=HttpClient.newHttpClient();
     static final String PASSWORD="WorkspaceTest2026!";
     String user,name,token,other;
@@ -76,6 +82,10 @@ class WorkspaceTests {
     @Test void notesPlansAndDraftsRemainPrivate() throws Exception {
         String a=papers.getFirst(),b=papers.get(1);
         for(String work:List.of(a,b)) post("library/favorite",Map.of("workId",work));
+        var favorite=post("library?section=favorites",null).path("items").get(0);
+        assertTrue(favorite.path("revision").asLong()>=favorite.path("contentRevision").asLong());
+        for (String key:List.of("primarySourceName","identifier","doi","revision","contentRevision"))
+            assertTrue(favorite.has(key),key);
         var note=Map.of("entryId",a,"page",9,"fields",Map.of("method","private method","conditions","private sample"));
         String id=post("lab/notes",note).path("id").asText();
         call(other,"me/lab/notes/"+id,null,404);
@@ -132,6 +142,86 @@ class WorkspaceTests {
         events.publish(user,"RESEARCH","one","1","动态","community.html");
         events.publish(user,"RESEARCH","one","1","动态","community.html");
         assertEquals(1,post("inbox",null).get("unread").asInt());
+    }
+
+    private long publishDetails(String id,String details) {
+        long next=releases.resolve(null)+1;
+        tx.executeWithoutResult(status->{
+            db.update("UPDATE work SET details_json=?,revision=? WHERE id=?",details,next,id);
+            revisions.publish(id,next);
+            releases.publish(next);
+        });
+        return next;
+    }
+    @Test void newReferenceToUnchangedTargetIsDeliveredOnce() throws Exception {
+        String target=papers.get(3),source=papers.get(4);
+        String doi="10.9999/"+Db.id();
+        db.update("INSERT INTO work_identifier_alias(work_id,identifier_value,revision) VALUES(?,?,?)",target,doi,releases.resolve(null));
+        for (String label:List.of("被引一","被引二")) post("subscriptions/save",
+            Map.of("name",label,"mode","LATEST","query","dataset=demo&citedWork="+target));
+        call(token,"me/subscriptions/save",Map.of("name","wrong","mode","LATEST","query","dataset=real&citedWork="+target),404);
+        String details=json.writeValueAsString(Map.of("paperAccess",Map.of("references",List.of(Map.of("doi",doi),Map.of("doi",doi)))));
+        long release=publishDetails(source,details);
+        assertEquals(0,subscriptions.process(user));
+        String feed="inbox?activity=true&dataset=demo";
+        var data=post(feed,null);
+        assertEquals(1,data.path("total").asInt());
+        var item=data.path("items").get(0);
+        assertEquals(2,item.path("reasons").size());
+        assertEquals("./?work="+source+"&dataset=demo&revision="+release,item.path("href").asText());
+        publishDetails(source,details);
+        assertEquals(0,subscriptions.process(user));
+        assertEquals(1,post(feed,null).path("total").asInt());
+        assertEquals(0,post("inbox?activity=true&dataset=real",null).path("unread").asInt());
+        assertEquals(0,call(other,"me/"+feed,null,200).path("total").asInt());
+    }
+
+    @Test void feedRechecksAccessAndKeepsOldMessagesInInboxOnly() throws Exception {
+        String list=Db.id(),team=Db.id(),reply=Db.id(),owner=db.one("SELECT id FROM app_user WHERE username=?",name+"b").get("id").toString();
+        db.update("INSERT INTO reading_list(id,owner_id,title,introduction,dataset,catalog_revision,updated_at,visibility) VALUES(?,?,'list','','demo',?,?,'PUBLIC')",list,owner,releases.resolve(null),Db.now());
+        db.update("INSERT INTO reading_list_follow(list_id,user_id) VALUES(?,?)",list,user);
+        db.update("INSERT INTO research_team(id,owner_id,title,summary,discoverable,dataset,created_at) VALUES(?,?,'team','',FALSE,'demo',?)",team,owner,Db.now());
+        db.update("INSERT INTO team_member(team_id,user_id,access_role,state) VALUES(?,?,'EDITOR','ACTIVE')",team,user);
+        db.update("INSERT INTO forum_post(id,author_id,dataset,topic,body,state,created_at,edited_at) VALUES(?,?,'demo','topic','reply','LIVE',?,?)",reply,owner,Db.now(),Db.now());
+        events.publish(user,"RESEARCH",list,"1","旧动态","lists.html?topic="+list);
+        events.publish(user,"RESEARCH",list,"2","公开专题更新","lists.html?dataset=demo&topic="+list);
+        events.publish(user,"TASK",team,"1","课题组有新任务","community.html?dataset=demo&teams=1&team="+team);
+        events.publish(user,"INTERACTION",reply,"1","新回复","community.html?dataset=demo&forum=1&postId="+reply);
+        String feed="inbox?activity=true&dataset=demo";
+        assertEquals(3,post(feed,null).path("total").asInt());
+        db.update("UPDATE reading_list SET visibility='PRIVATE' WHERE id=?",list);
+        db.update("DELETE FROM team_member WHERE team_id=?",team);
+        db.update("INSERT INTO interaction_block(owner_id,target_id) VALUES(?,?)",owner,user);
+        assertEquals(0,post(feed,null).path("total").asInt());
+        assertEquals(4,post("inbox",null).path("total").asInt());
+        call(token,"me/inbox?activity=true",null,400);
+        call(null,"me/"+feed,null,401);
+    }
+
+    private Map<String,String> authorization(String key) throws Exception {
+        String href=call(key,"me/orcid/start",Map.of(),200).path("href").asText();
+        assertTrue(href.startsWith("https://sandbox.orcid.org/oauth/authorize?"));
+        return Map.of("code","test-code","state",href.split("&state=")[1]);
+    }
+    @Test void orcidRequiresSingleUseOwnStateAndUniqueVerifiedIdentity() throws Exception {
+        when(orcid.exchange(anyString(),anyString())).thenThrow(new java.io.IOException("fixture outage"))
+            .thenReturn(json.writeValueAsString(Map.of("orcid","0000-0002-1825-0097")));
+        var failed=authorization(token);
+        String path="me/orcid/finish";
+        call(token,path,failed,400);
+        call(token,path,failed,400);
+        var proof=authorization(token);
+        call(other,path,proof,400);
+        call(token,path,proof,200);
+        call(token,path,proof,400);
+        call(other,path,authorization(other),409);
+        assertEquals("0000-0002-1825-0097",post("resume",null).path("verifiedOrcid").asText());
+        assertTrue(call(other,"me/resume",null,200).path("verifiedOrcid").asText().isEmpty());
+        var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/me/orcid"))
+            .header("Authorization","Bearer "+token).DELETE().build();
+        assertEquals(200,http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertTrue(post("resume",null).path("verifiedOrcid").asText().isEmpty());
+        verify(orcid,times(3)).exchange(eq("https://sandbox.orcid.org"),contains("grant_type=authorization_code"));
     }
 
     @Test void sessionResetAndClosure() throws Exception {

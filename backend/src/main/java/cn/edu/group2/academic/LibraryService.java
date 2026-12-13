@@ -72,7 +72,8 @@ public class LibraryService {
         String order = favorites ? "l.saved_at" : "l.read_at";
         var rows = db.rows("""
             SELECT l.work_id AS entry_id, %s, w.id,w.title,w.type,w.doi,w.venue,w.year,w.date_value,w.simulated,w.lifecycle_state,
-                   w.identifier,w.oa_status,w.citation_count,w.details_json
+                   w.identifier,w.identifier_type,w.oa_status,w.citation_count,w.details_json,w.primary_source_name,
+                   w.revision AS content_revision,(SELECT revision FROM catalog_release WHERE id=1) AS revision
             FROM %s l LEFT JOIN work_redirect_current r ON r.source_id=l.work_id
             LEFT JOIN work w ON w.id=COALESCE(r.target_id,l.work_id) AND w.lifecycle_state<>'DELETED'
             %s ORDER BY %s DESC,l.work_id LIMIT ? OFFSET ?

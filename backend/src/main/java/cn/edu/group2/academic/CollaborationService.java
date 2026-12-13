@@ -41,8 +41,11 @@ public class CollaborationService implements ResearchBlockPolicy {
     private void enroll(String team,String user,String role,String state) {
         db.update("INSERT INTO team_member(team_id,user_id,access_role,state) VALUES(?,?,?,?)",team,user,role,state);
     }
-    private void tell(String user,String team,long version,String category,String title) {
-        events.publish(user,category,team,Long.toString(version),title,"community.html");
+    private void tell(String user,Map<String,Object> team,long version,String category,String title) {
+        String id=team.get("id").toString();
+        String target=category.equals("INVITE")?"teamId":"team";
+        events.publish(user,category,id,Long.toString(version),title,
+            "community.html?dataset="+team.get("dataset")+"&teams=1&"+target+"="+id);
     }
     private void audit(String team,String user,String kind,String body,String work,String assignee,String due) {
         db.update("INSERT INTO team_entry(id,team_id,actor_id,entry_kind,content,work_id,assignee,due_date,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -131,7 +134,7 @@ public class CollaborationService implements ResearchBlockPolicy {
                 if (!Boolean.TRUE.equals(team.get("discoverable")) || blocked(user,owner)) throw ApiException.forbidden();
                 if (db.count("SELECT COUNT(*) FROM team_member WHERE team_id=? AND user_id=?",id,user)>0)throw ApiException.conflict("已提交申请或已加入");
                 enroll(id,user,"READER","PENDING");
-                tell(owner,id,version,"INVITE","有新的课题组申请");
+                tell(owner,team,version,"INVITE","有新的课题组申请");
             }
             case "ACCEPT","DECLINE" -> {
                 boolean accept=c.action().equals("ACCEPT");
@@ -153,7 +156,7 @@ public class CollaborationService implements ResearchBlockPolicy {
                 switch(c.action()) {
                     case "INVITE" -> {
                         if (db.count("SELECT COUNT(*) FROM team_member WHERE team_id=? AND user_id=?",id,target)>0)throw ApiException.conflict("已在组内或邀请处理中");
-                        enroll(id,target,access,"INVITED");tell(target,id,version,"INVITE","收到课题组邀请");
+                        enroll(id,target,access,"INVITED");tell(target,team,version,"INVITE","收到课题组邀请");
                     }
                     case "REMOVE" -> {
                         if(db.update("DELETE FROM team_member WHERE team_id=? AND user_id=?",id,target)!=1)throw ApiException.notFound();
@@ -192,7 +195,7 @@ public class CollaborationService implements ResearchBlockPolicy {
                     target=lookup(text(c.username()));require(id,target,false);
                     if(blocked(user,target))throw ApiException.forbidden();
                     try {java.time.LocalDate.parse(text(c.due()));}catch(java.time.DateTimeException ex){throw ApiException.bad("日期无效");}
-                    tell(target,id,version,"TASK","有新的阅读任务");
+                    tell(target,team,version,"TASK","有新的阅读任务");
                 }
                 audit(id,user,c.action(),text(c.content()),target!=null||c.action().equals("NOTE")?c.workId():null,target,target!=null?c.due():null);
             }
@@ -201,7 +204,7 @@ public class CollaborationService implements ResearchBlockPolicy {
         db.update("UPDATE research_team SET version=version+1 WHERE id=?",id);
         if (Set.of("ADD","NOTE","MEETING","AGENDA").contains(c.action())) {
             for(var m:db.rows("SELECT user_id FROM team_member WHERE team_id=? AND state='ACTIVE' AND user_id<>? ORDER BY user_id",id,user))
-                if(!blocked(user,(String)m.get("userId")))tell((String)m.get("userId"),id,version,"INTERACTION","课题组内容已更新");
+                if(!blocked(user,(String)m.get("userId")))tell((String)m.get("userId"),team,version,"INTERACTION","课题组内容已更新");
         }
         return Map.of("version",version+1);
     }

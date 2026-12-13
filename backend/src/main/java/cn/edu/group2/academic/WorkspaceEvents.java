@@ -11,6 +11,7 @@ public class WorkspaceEvents {
     static final Set<String> CATEGORIES = Set.of("SYSTEM","REVIEW","RESEARCH","INTERACTION","INVITE","TASK","SUBSCRIPTION");
     private final Db db;
     private final ObjectMapper json;
+    private static final java.util.regex.Pattern DATASET=java.util.regex.Pattern.compile("[?&]dataset=(demo|real)(?=&|#|$)");
 
     WorkspaceEvents(Db db, ObjectMapper json) { this.db=db; this.json=json; }
 
@@ -37,10 +38,11 @@ public class WorkspaceEvents {
         }
         if (db.count("SELECT COUNT(*) FROM desk_mute WHERE user_id=? AND category=?",userId,category)>0) return;
         boolean mailed=db.count("SELECT COUNT(*) FROM desk_contact WHERE user_id=? AND digest<>'OFF'",userId)>0;
+        var dataset=DATASET.matcher(href);
         db.update("""
-            INSERT INTO desk_message(id,user_id,category,event_hash,title,href,reasons,created_at,delivery_state)
-            VALUES(?,?,?,?,?,?,?,?,?)
+            INSERT INTO desk_message(id,user_id,category,event_hash,title,href,reasons,created_at,delivery_state,event_object,event_dataset)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
             """,Db.id(),userId,category,key,title.substring(0,Math.min(500,title.length())),href,
-            json.writeValueAsString(reasons),Db.now(),mailed?"PENDING":"INBOX");
+            json.writeValueAsString(reasons),Db.now(),mailed?"PENDING":"INBOX",objectId,dataset.find()?dataset.group(1):null);
     }
 }

@@ -26,6 +26,7 @@
       else if(t.state==='PENDING')content.append(muted('加入申请待处理'));
       else content.append(action('申请加入','APPLY'));
       cards.append(content);
+      if(query.get('teamId')===t.id)requestAnimationFrame(()=>content.scrollIntoView({block:'center'}));
     }
     if(ids.length)root.append(muted('已带入 '+ids.length+' 条选集。进入你管理或可编辑的课题组后确认添加。'));
     root.append(cards);
@@ -150,7 +151,8 @@
   }
   async function forum(){
     const workId=ids[0]||query.get('work')||null;
-    const list=await api('forum?'+new URLSearchParams({dataset,...(workId?{workId}:{})}));
+    const postId=query.get('postId');
+    const list=await api('forum?'+new URLSearchParams({dataset,...(workId?{workId}:{}),...(postId?{postId}:{})}));
     if(token()){
       const title=field('问题或主题'), body=field('公开正文','','area',4000);
       root.append(panel(workId?'围绕这篇成果提问':'发表学术问题',title,body,
@@ -159,13 +161,19 @@
         })));
     }
     const posts=panel('最近讨论');
+    if(postId&&!list.some(p=>p.id===postId))posts.append(muted('这条讨论已不可见。'));
     if(!list.length)posts.append(muted('尚无讨论。请登录后发起学术问题。'));
     for(const p of list){
       const entry=el('article',null,'hub-entry');
       posts.append(entry);
+      if(p.id===query.get('postId')){
+        entry.tabIndex=-1;
+        requestAnimationFrame(()=>{entry.focus();entry.scrollIntoView({block:'center'})});
+      }
       if(p.state!=='LIVE'){entry.append(muted('该内容已删除或隐藏'));continue}
       const parent=list.find(a=>a.id===p.parentId);
       const title=row(tag(p.parentId?'回复':'主题'),el('h3',p.topic));
+      if(p.parentId)title.append(link('查看上文',route({forum:1,postId:p.parentId}),'page-link'));
       if(parent?.answerId===p.id)title.append(tag('已采纳'));
       entry.append(title,muted(p.author+' · '+date(p.editedAt)+(p.editedAt!==p.createdAt?' · 已编辑':'')),el('p',p.body,'hub-copy'));
       if(p.workId)entry.append(link('查看讨论的成果',url('./',{work:p.workId})));
@@ -196,6 +204,7 @@
     const act=async(id,action,note)=>{await api('forum/cases/'+id,'POST',{action,text:val(note)});reload()};
     for(const c of mine.cases){
       const item=row(tag(status[c.state]),muted(date(c.filedAt)+' · '+(c.perspective==='AUTHOR'?'我的内容':'我的举报')));
+      item.append(muted(c.topic||'讨论已隐藏或删除'));
       if(c.perspective==='AUTHOR' && ['HIDE','RESTRICT'].includes(c.state)){
         const note=field('申诉依据','','text',1000);
         item.append(note,button('提交申诉',()=>act(c.id,'APPEAL',note)));
@@ -225,12 +234,12 @@
   async function feed(){
     const all=await api('topics?dataset='+dataset,'GET',undefined,true);
     const latest=await api('works?'+new URLSearchParams({dataset,sort:'year',type:'PAPER',size:10}),'GET',undefined,true);
-    const links=panel('热门专题与研究动态',row(link('全部专题',url('lists.html'),'page-link'),link('下载榜与研究热词',url('./')+'#trends','page-link'),
-      link('我的动态',url('account.html')+'#inbox','page-link')));
+    const links=panel('热门专题',row(link('全部专题',url('lists.html'),'page-link'),link('下载榜与研究热词',url('./')+'#trends','page-link')));
     for(const t of all.slice(0,8))links.append(link(t.title,url('lists.html',{topic:t.id}),'list-preview'));
     if(!all.length)links.append(muted('还没有公开专题。'));
     const grid=el('div',null,'hub-tiles');
-    grid.append(links,panel('最新论文',...latest.items.map(w=>paper(w,dataset,latest.revision))));
+    const recent=panel('关注动态',link(token()?'查看全部消息':'登录查看关注动态',url('account.html')+'#inbox','page-link'));
+    grid.append(recent,links,panel('最新论文',...latest.items.map(w=>paper(w,dataset,latest.revision))));
     root.append(grid);
     const trends=panel('近 7 天热词与下载',muted('按本站请求次数统计，下载请求不能代表已完成下载。'));
     grid.append(trends);
@@ -242,6 +251,18 @@
       if(!data.keywords.length&&!data.downloads.length)trends.append(muted('当前暂无达到展示条件的记录。'));
     }catch{trends.append(muted('暂时无法读取榜单。'))}
     if(token()){
+      try{
+        const data=await api('me/inbox?dataset='+dataset+'&activity=true');
+        for(const item of data.items.slice(0,8)){
+          const target=new URL(item.href,location.href);
+          if(target.origin!==location.origin||!target.pathname.startsWith(new URL('./',location.href).pathname))continue;
+          const section=el('div',null,'hub-entry');
+          section.append(link(item.title,target.href),muted(date(item.createdAt)));
+          if(item.reasons?.length)section.append(muted(item.reasons.join('、')));
+          recent.append(section);
+        }
+        if(!data.items.length)recent.append(muted('本库还没有可见的关注动态。'));
+      }catch{recent.append(muted('暂时无法读取动态，请前往消息中心重试。'))}
       const recommended=panel('为你推荐');
       grid.append(recommended);
       try{

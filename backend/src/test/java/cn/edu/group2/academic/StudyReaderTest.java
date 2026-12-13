@@ -28,6 +28,11 @@ class StudyReaderTest {
         assertFalse(reader.analyze(paper(""),"实验结果","extract").containsKey("quote"));
         assertFalse(reader.analyze(paper("仅有概述。"),"样本规模","extract").containsKey("quote"));
         assertFalse(reader.configured());
+        assertFalse(reader.analyze(paper("本研究发现模型准确率提高。"),"这篇论文研究了哪些动物？","extract").containsKey("quote"));
+        var table=reader.analyze(paper("开源代码可见。样本共有三批。实验条件相同。"),"样本","extract");
+        assertEquals(8,((Map<?,?>)table.get("positions")).get("sample"));
+        assertEquals("实验条件相同。",((Map<?,?>)table.get("fields")).get("conditions"));
+        assertTrue(((Map<?,?>)table.get("fields")).containsKey("openSource"));
     }
     @Test void modelOnlyGetsPublicAbstractAndCannotSupplyAnUnseenQuote()throws Exception{
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

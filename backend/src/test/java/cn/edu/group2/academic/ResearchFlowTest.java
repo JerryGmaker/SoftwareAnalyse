@@ -18,6 +18,9 @@ class ResearchFlowTest {
     @LocalServerPort int port;
     @Autowired Db db;
     @Autowired AuthService auth;
+    @Autowired PublicRecords records;
+    @Autowired CatalogService catalog;
+    @Autowired org.springframework.transaction.support.TransactionTemplate tx;
     @Autowired ObjectMapper json;
     final HttpClient client=HttpClient.newHttpClient();
     String owner,other,second,work;
@@ -95,6 +98,22 @@ class ResearchFlowTest {
         assertTrue(get(null,"topics?dataset=demo").toString().contains(id));
         call(owner,"DELETE",base,null,200);
         call(null,"GET","topics/"+id,null,404);
+    }
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void pinnedExportsKeepTheirOriginalTitleButRespectCurrentWithdrawal() {
+        var selected=List.of(work);
+        var original=records.check("demo",revision,selected).getFirst();
+        assertEquals(revision,original.get("revision"));
+        assertNotNull(original.get("contentRevision"));
+        db.update("UPDATE work SET title=? WHERE id=?","后续版本的新标题",work);
+        assertEquals("后续版本的新标题",records.read("demo",selected).getFirst().get("title"));
+        assertEquals(original.get("title"),records.check("demo",revision,selected).getFirst().get("title"));
+        db.update("UPDATE work SET lifecycle_state='RETRACTED' WHERE id=?",work);
+        assertEquals("RETRACTED",records.check("demo",revision,selected).getFirst().get("lifecycleState"));
+        db.update("UPDATE work SET lifecycle_state='DELETED' WHERE id=?",work);
+        assertEquals(409,assertThrows(ApiException.class,()->records.check("demo",revision,selected)).status);
+        assertEquals(true,records.read("demo",selected).getFirst().get("unavailable"));
     }
 
     @Test void verifyDatasetAndSnapshot()throws Exception {
@@ -190,6 +209,9 @@ class ResearchFlowTest {
             "dataset","demo","revision",revision,"workIds",ids.subList(0,2),"mode","translate-zh"));
         call(owner,"POST","me/studies",plan,400);
         plan.put("mode","extract");
+        plan.put("excluded",Map.of(work,"不应与纳入的重复"));
+        call(owner,"POST","me/studies",plan,400);
+        plan.put("excluded",Map.of(ids.get(2),"研究对象不符"));
         var path="me/studies/"+post(owner,"me/studies",plan).get("id").asText();
         call(other,"GET",path,null,404);
         call(other,"DELETE",path,null,404);
@@ -208,7 +230,25 @@ class ResearchFlowTest {
         assertEquals("REVIEW",post(owner,path,Map.of("action","NEXT","version",version)).get("state").asText());
         current=get(owner,path);
         assertEquals(2,current.get("evidence").size());
+        assertEquals(work,current.at("/selected/0").asText());
+        assertEquals("研究对象不符",current.get("excluded").get(ids.get(2)).asText());
+        version=current.get("version").asLong();
+        var raw=current.at("/evidence/0/fields");
+        call(owner,"POST",path,Map.of("action","CORRECT","version",version,
+            "corrections",Map.of(work,Map.of("abstractText","替换原文"))),400);
+        call(owner,"POST",path,Map.of("action","CORRECT","version",version,
+            "corrections",Map.of(ids.get(2),Map.of("method","未选中"))),400);
+        var correction=Map.of("action","CORRECT","version",version,
+            "corrections",Map.of(work,Map.of("method","人工复核","sample","")));
+        call(other,"POST",path,correction,404);
+        post(owner,path,correction);
+        call(owner,"POST",path,correction,409);
+        current=get(owner,path);
+        assertEquals(raw,current.at("/evidence/0/fields"));
+        assertEquals("人工复核",current.at("/evidence/0/corrections/method").asText());
+        assertEquals("REVIEW",current.get("state").asText());
         post(owner,path,Map.of("action","SAVE","report","核对完毕","version",current.get("version").asLong()));
+        assertEquals("人工复核",get(owner,path).at("/evidence/0/corrections/method").asText());
         assertEquals("核对完毕",get(owner,path).get("reportText").asText());
         call(owner,"DELETE",path,null,200);
         call(owner,"GET",path,null,404);
@@ -218,9 +258,62 @@ class ResearchFlowTest {
         call(owner,"POST",cancelled,Map.of("action","NEXT","version",version+1),409);
     }
 
+    @Test void chargeOnlyDispatchedStepsAndAllowLocalCompletion()throws Exception {
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/api/chat",exchange->{
+            calls.incrementAndGet();
+            exchange.getRequestBody().readAllBytes();
+            var bytes=json.writeValueAsBytes(Map.of("message",Map.of("content","{}")));
+            exchange.sendResponseHeaders(200,bytes.length);
+            try(var out=exchange.getResponseBody()){out.write(bytes);}
+        });
+        server.start();
+        try {
+            var env=new org.springframework.mock.env.MockEnvironment().withProperty("app.study.enabled","true")
+                .withProperty("app.study.call-price-fen","3").withProperty("app.study.budget-fen","5")
+                .withProperty("app.search-agent.model","local-test")
+                .withProperty("app.search-agent.url","http://127.0.0.1:"+server.getAddress().getPort());
+            var reader=new StudyReader(json,env);
+            reader.analyze(Map.of(),"问题","translate-en",()->fail("空摘要不应占用额度"));
+            var controller=new StudyController(db,auth,catalog,records,reader,json,tx);
+            var req=new org.springframework.mock.web.MockHttpServletRequest();
+            req.addHeader("Authorization","Bearer "+owner);
+            var works=ids.stream().filter(i->!Objects.toString(catalog.detail(i,revision).get("abstractText"),"").isBlank()).limit(2).toList();
+            assertEquals(2,works.size());
+            var plan=new StudyController.Plan("方法","研究设计","demo",revision,works,Map.of(),"translate-en",true);
+            String id=((Map<?,?>)controller.start(req,plan)).get("id").toString();
+            var path="me/studies/"+id;
+            for(String expected:List.of("QUEUED","FAILED")){
+                long version=get(owner,path).get("version").asLong();
+                var step=controller.command(id,req,new StudyController.Command("NEXT",version,null,null));
+                assertEquals(expected,((Map<?,?>)step).get("state"));
+            }
+            var partial=get(owner,path);
+            assertEquals(1,partial.get("evidence").size());
+            assertTrue(partial.get("lastError").asText().contains("费用"));
+            post(owner,path,Map.of("action","LOCAL","version",partial.get("version").asLong()));
+            post(owner,path,Map.of("action","NEXT","version",get(owner,path).get("version").asLong()));
+            var result=get(owner,path);
+            assertEquals(2,result.get("evidence").size());
+            assertEquals("REVIEW",result.get("state").asText());
+            assertEquals(1,result.get("modelCalls").asInt());
+            assertEquals(1,calls.get());
+        } finally {server.stop(0);}
+    }
+
     @Test void privateEvidenceAndModerationAudit()throws Exception {
         var admin=login("review-"+Db.id().substring(0,8),"ADMIN");
         String post="forum/posts/"+post(owner,"forum",Map.of("dataset","demo","topic","问题","body","公开讨论")).get("id").asText();
+        String parent=post.substring(post.lastIndexOf('/')+1);
+        String reply=post(other,"forum",Map.of("dataset","demo","topic","问题","body","可见回复","parent",parent)).get("id").asText();
+        post(other,"forum",Map.of("dataset","demo","topic","更新的问题","body","新讨论"));
+        var thread=get(owner,"forum?dataset=demo&postId="+reply);
+        assertEquals(reply,thread.at("/0/id").asText());
+        assertEquals(parent,thread.at("/1/id").asText());
+        String feed="me/inbox?dataset=demo&activity=true";
+        assertTrue(get(owner,feed).at("/items/0/href").asText().endsWith("postId="+reply));
+        assertEquals(0,get(owner,"me/inbox?dataset=real&activity=true").get("total").asInt());
         post(other,post,Map.of("action","REPORT","text","仅管理员看到的理由"));
         call(owner,"GET","forum/moderation",null,403);
         var records=get(other,"forum/cases");
@@ -233,6 +326,9 @@ class ResearchFlowTest {
         post(owner,"forum/cases/"+id,Map.of("action","APPEAL","text","重新核实"));
         post(admin,"forum/cases/"+id,Map.of("action","RESTORE","text","恢复讨论"));
         post(other,post,Map.of("action","BLOCK"));
+        assertEquals("",get(other,"forum/cases").at("/cases/0/topic").asText());
+        assertEquals(0,get(owner,feed).get("total").asInt());
+        assertFalse(get(owner,"forum?dataset=demo&postId="+reply).toString().contains("可见回复"));
         call(other,"POST",post,Map.of("action","VOTE"),404);
         assertEquals(3,db.count("SELECT COUNT(*) FROM moderation_log WHERE case_id=?",id));
     }

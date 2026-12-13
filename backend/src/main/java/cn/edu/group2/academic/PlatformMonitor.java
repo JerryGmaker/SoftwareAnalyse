@@ -59,6 +59,10 @@ class PlatformMonitor {
                 """,now),
             db.one("SELECT 'STATISTICS' AS queue, COUNT(*) AS waiting,MIN(created_at) AS oldest FROM statistics_task WHERE state='PENDING'"),
             db.one("SELECT 'RESEARCH' AS queue, COUNT(*) AS waiting,MIN(updated_at) AS oldest FROM research_record WHERE state='PENDING'"),
+            db.one("SELECT 'CLAIM' AS queue, COUNT(*) AS waiting,MIN(updated_at) AS oldest FROM claim WHERE state='PENDING_REVIEW'"),
+            db.one("SELECT 'MODERATION' AS queue, COUNT(*) AS waiting,MIN(filed_at) AS oldest FROM moderation_case WHERE state IN ('OPEN','APPEAL')"),
+            db.one("SELECT 'STUDY' AS queue, COUNT(*) AS waiting,MIN(updated_at) AS oldest FROM study_project WHERE state='QUEUED'"),
+            db.one("SELECT 'STUDY_FAILED' AS queue, COUNT(*) AS waiting,MIN(updated_at) AS oldest FROM study_project WHERE state='FAILED'"),
             db.one("SELECT 'FEEDBACK' AS queue, COUNT(*) AS waiting,MIN(created_at) AS oldest FROM public_feedback WHERE state IN ('PENDING','UNDER_REVIEW')")
         ));
         result.put("deadLinks",db.one("""

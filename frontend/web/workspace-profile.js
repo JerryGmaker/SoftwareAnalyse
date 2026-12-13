@@ -153,10 +153,20 @@ export async function publicCard(host,api,id) {
     const chooseYear=year.querySelector('select');
     for (const value of years) chooseYear.add(new Option(value,value));
     const kind=field('成果类型','type',{options:{'':'全部类型',...types}});
+    const subjects=new Map();
+    for (const row of card.subjects||[]) {
+      if (!subjects.has(row.fieldName)) subjects.set(row.fieldName,new Set());
+      subjects.get(row.fieldName).add(row.workId);
+    }
+    const subject=field('研究领域','subject',{options:{'':'全部领域'}});
+    const chooseSubject=subject.querySelector('select');
+    const subjectCounts=[...subjects].sort((a,b)=>b[1].size-a[1].size);
+    for (const [label,records] of subjectCounts) chooseSubject.add(new Option(label+' ('+records.size+')',label));
     const timeline=node('div');
     const render=()=>{
       const selected=kind.querySelector('select').value;
-      const items=card.works.filter(w=>(!selected||w.type===selected)&&(!chooseYear.value||String(w.year)===chooseYear.value));
+      const items=card.works.filter(w=>(!selected||w.type===selected)&&(!chooseYear.value||String(w.year)===chooseYear.value)&&
+        (!chooseSubject.value||subjects.get(chooseSubject.value)?.has(w.id)));
       items.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
       timeline.replaceChildren();
       for (const work of items) {
@@ -168,7 +178,12 @@ export async function publicCard(host,api,id) {
       }
       if (!items.length) timeline.append(muted('暂无符合条件的已确认成果。'));
     };
-    year.onchange=kind.onchange=render;render();
+    year.onchange=kind.onchange=subject.onchange=render;render();
+    function drillDown(yearValue,fieldValue) {
+      chooseYear.value=yearValue;chooseSubject.value=fieldValue;kind.querySelector('select').value='';
+      render();timeline.scrollIntoView({block:'start'});
+      timeline.querySelector('a')?.focus({preventScroll:true});
+    }
     for (const work of card.works) if (work.year) {
       const group=annual.get(work.year)||{total:0,citations:0,known:0};
       group.total++;
@@ -179,8 +194,18 @@ export async function publicCard(host,api,id) {
     for (const value of years) {
       const group=annual.get(value);
       chart.append(button(value+' 年 · '+group.total+' 项 · '+(group.known?'已知引用 '+group.citations+'（'+group.known+' 项）':'引用未知'),()=>{
-        chooseYear.value=String(value);kind.querySelector('select').value='';render();timeline.scrollIntoView({block:'start'});
+        drillDown(String(value),'');
       }));
+    }
+    if (subjectCounts.length) {
+      const covered=new Set((card.subjects||[]).map(row=>row.workId)).size;
+      host.append(block('研究领域',muted('已收录领域的成果 '+covered+' / '+card.works.length+'，同一成果可属于多个领域。'),
+        controls(...subjectCounts.slice(0,12).map(([label,items])=>button(label+' · '+items.size,()=>drillDown('',label))))));
+    }
+    if (card.works.length) {
+      const updates=[...card.works].sort((a,b)=>b.revision-a.revision).slice(0,5);
+      host.append(block('最近更新',muted('按目录版本列出最近新增或修订的已确认成果。'),
+        ...updates.map(w=>controls(muted('R'+w.revision),link(w.title,'./?'+params({dataset,work:w.id}))))));
     }
     if (card.people.length) host.append(block('共同作者',controls(...card.people.map(person=>link(person.name+' · '+person.total+' 项',
       'directory.html?'+params({dataset,view:'scholar',id:person.scholarId}))))));
@@ -194,7 +219,8 @@ export async function publicCard(host,api,id) {
     host.append(block('引用变化',muted(updates.childElementCount
       ?'同一来源最近 20 条引用数变动。点击题名可查看当时的目录版本。'
       :'尚无可比较的同源引用变动。需至少两次保留的目录记录。'),updates));
-    host.append(block('已确认成果',muted('按发表年汇总当前可见的引用，仅包含已核验贡献，不推算缺失数据。'),chart,controls(year,kind),timeline));
+    host.append(block('已确认成果',muted('按发表年汇总当前可见的引用，仅包含已核验贡献，不推算缺失数据。'),chart,
+      controls(year,kind,...(subjects.size?[subject]:[])),timeline));
   } catch(error) {
     host.replaceChildren(muted(error.status===404?'未发布公开名片，或门户关联已解除。':error.message),link('查看学者目录','directory.html'));
   }

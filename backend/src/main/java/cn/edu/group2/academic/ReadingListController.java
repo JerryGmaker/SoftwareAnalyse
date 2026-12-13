@@ -78,7 +78,8 @@ public class ReadingListController {
             db.update("DELETE FROM reading_list_item WHERE list_id=?",id);
             if ("PUBLIC".equals(row.get("visibility"))) {
                 for (var follower:db.rows("SELECT user_id FROM reading_list_follow WHERE list_id=? ORDER BY user_id",id))
-                    events.publish((String)follower.get("userId"),"RESEARCH",id,"edit-"+draft.version(),"关注的专题已更新","lists.html?topic="+id);
+                    events.publish((String)follower.get("userId"),"RESEARCH",id,"edit-"+draft.version(),"关注的专题已更新",
+                        "lists.html?dataset="+draft.dataset()+"&topic="+id);
             }
         }
         int i=0;

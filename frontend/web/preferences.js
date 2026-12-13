@@ -461,7 +461,83 @@
     "统计概览": "Overview",
     "正在加载…": "Loading…"
   }));
+  const workspaceLabels = {
+    '追踪被引':'Track citations','追踪成果编号':'Work ID for corrections','论文被引':'Citations to a paper ID',
+    '订阅类型':'Alert type','保存方式':'Save as','追踪最新版本':'Follow new releases','固定目录快照':'Pin this release',
+    '学者编号':'Scholar ID','期刊或会议':'Journal or conference','当前组合条件':'Current search filters',
+    '检索最新版':'Search latest','改名':'Rename','继续追踪':'Resume tracking','转为追踪':'Track updates',
+    '重新同步':'Retry sync','消息分类':'Message category','全部分类':'All categories','分类静音':'Mute by category',
+    '系统':'System','审核与补件':'Reviews and corrections','研究动态':'Research updates','互动':'Interactions',
+    '邀请':'Invitations','任务':'Tasks','订阅摘要':'Alerts','查看来源':'View source','重试邮件':'Retry email',
+    '暂无消息':'No messages yet','新消息会出现在这里。':'New messages will appear here.',
+    '邮箱':'Email','邮件中的一次性凭证':'One-time code from email','发送找回邮件':'Send recovery email',
+    '重置密码':'Reset password','登录设备':'Signed-in devices','当前设备':'This device','其他设备':'Other device',
+    '退出其他设备':'Sign out other devices','当前密码':'Current password','新密码（12–128 位）':'New password (12–128 characters)',
+    '修改密码':'Change password','修改密码并退出':'Change password and sign out','邮箱与提醒':'Email notifications',
+    '邮件频率':'Email frequency','即时':'Immediate','每日':'Daily','每周':'Weekly','保存提醒偏好':'Save email preferences',
+    '发送验证邮件':'Send verification email','验证邮箱':'Verify email','验证或更换邮箱':'Verify or change email',
+    '导出个人数据':'Export my data','清空检索与阅读记录':'Clear search and reading history','个人数据':'Personal data',
+    '输入「确认注销」':'Type 确认注销 to confirm','永久注销账号':'Permanently close account','注销账号':'Close account',
+    '将退出所有设备，清理私人资料、笔记、收藏、订阅和履历，解除本人门户与成果关联。公共成果、共同作者的贡献、审核材料和审计记录会保留。操作不可撤销。':
+      'All devices will be signed out. This deletes your profile, notes, bookmarks and alerts and unlinks your works. Public records, coauthor contributions, review evidence and audit records remain. This cannot be undone.',
+    '此站点未启用邮件服务，邮箱验证、密码找回和邮件提醒暂不可用。':
+      'Email is disabled. Verification, password recovery and email alerts are unavailable.',
+    '科研身份':'Research identity','编辑个人资料':'Edit profile','申诉反馈':'Appeal or report an issue',
+    'ORCID 授权':'Connect ORCID','解除 ORCID 绑定':'Disconnect ORCID','名片可见内容':'Visible on your profile',
+    '代表作 · 最多 5 项':'Featured works · Up to 5','公开学术名片':'Publish my profile',
+    '保存履历与可见范围':'Save profile and visibility','预览访客视图与导出简历':'Preview public profile and export CV',
+    '最近更新':'Recent updates','共同作者':'Coauthors','引用变化':'Citation changes','已确认成果':'Verified works',
+    '导出简历 · 打印或 PDF':'Print or save CV as PDF','查看合作图谱':'View collaboration graph',
+    '文献文件（可选）':'Bibliography file (optional)','DOI 清单':'DOI list','匹配目录':'Match catalog',
+    '粘贴记录，DOI 每行一个':'Paste references or one DOI per line','导入 BibTeX、RIS 或 DOI 清单':'Import BibTeX, RIS or DOIs',
+    '研究问题':'Research question','方法':'Method','数据集':'Dataset','样本':'Sample','实验条件':'Conditions',
+    '基线':'Baseline','指标':'Metrics','开源状态':'Open source','局限':'Limitations','高亮摘录':'Highlighted text',
+    '批注':'Annotation','原文页码':'Source page','编辑笔记':'Edit note','保存修改':'Save changes',
+    '截止日期':'Due date','下一步待办':'Next task','移除计划':'Remove plan','更新阅读计划':'Update reading plan',
+    '定位原文':'Find source page','题名、标签或笔记':'Title, tag or note','阅读状态':'Reading status',
+    '待读':'To read','阅读中':'Reading','已完成':'Completed','批量操作':'Batch action','加入专题':'Add to topic',
+    '移出专题':'Remove from topic','从所筛专题移动':'Move from selected topic','合并到首项':'Merge into first selection',
+    '取消合并':'Unmerge','专题名称':'Topic name','撤销上一步':'Undo last change','查看成果':'View work'
+  };
+  for (const [label,text] of Object.entries(workspaceLabels)) if (!labels.has(label)) labels.set(label,text);
+  for (const [label,text] of Object.entries({
+    '头像 HTTPS 地址':'Avatar URL (HTTPS)','姓名别名':'Other names','教育经历':'Education',
+    '工作经历及任职时间':'Employment and dates','现任机构':'Current institution','研究方向':'Research interests',
+    'GitHub 主页':'GitHub profile','个人简介':'Bio','个人网站':'Personal websites','手填 ORCID':'Self-reported ORCID',
+    '已授权 ORCID':'Verified ORCID'
+  })) {
+    labels.set(label,text);
+    labels.set('公开'+label,'Show '+text);
+  }
+  for (const [zh,en] of Object.entries({
+    '我的研读':'My studies','新建研读':'New study','拟定研究范围':'Research scope','研究问题':'Research question',
+    '起始年':'Start year','结束年':'End year','问题拆分与纳排条件':'Subquestions and selection criteria',
+    '确认范围并检索':'Confirm and search','补充候选的题名或 DOI':'Additional title or DOI','查找补充论文':'Find more papers',
+    '添加候选':'Add candidate','进入纳排核对':'Review selection','处理方式':'Reading mode','纳入':'Include',
+    '排除理由':'Reason for exclusion','确认纳排并创建任务':'Confirm selection and create study',
+    '研读下一篇':'Read next paper','处理剩余篇目':'Read remaining papers','继续任务':'Resume study',
+    '改用本地摘录':'Use local excerpts','刷新进度':'Refresh progress','删除任务':'Delete study','取消任务':'Cancel study',
+    '下载纳排记录':'Download selection log','复制摘要':'Copy abstract','查看作者摘要':'Show original abstract',
+    '核对摘录与修订比较字段':'Review excerpts and edit fields','保存字段修订':'Save revisions',
+    '写入论文比较':'Save comparison','打开比较表':'View comparison','按修订字段重新生成':'Regenerate from edits',
+    '综述草稿':'Review draft','保存到私人空间':'Save privately','下载 Markdown':'Download Markdown',
+    '研究方向':'Research interests','贡献':'Contributions','方法':'Methods','基线':'Baseline','开源状态':'Open source',
+    '指标与结果':'Metrics and results','实验条件':'Experimental conditions','局限':'Limitations','样本':'Sample',
+    '我的课题组':'My groups','学术问答':'Academic Q&A','举报与屏蔽':'Reports and blocks','社区动态':'Community',
+    '讨论这篇论文':'Discuss this paper','查看上文':'View parent post','问题或主题':'Question or topic',
+    '公开正文':'Public post','发布到讨论区':'Publish','回复':'Reply','采纳':'Accept answer','屏蔽':'Block',
+    '查看全部消息':'All messages','登录查看关注动态':'Sign in for updates','全部专题':'All reading lists',
+    '下载榜与研究热词':'Top downloads and searches','关注动态':'Following','热门专题':'Popular lists',
+    '近 7 天热词与下载':'Top searches and downloads this week','为你推荐':'Recommended for you'
+  })) if(!labels.has(zh))labels.set(zh,en);
+  for (const category of ['系统','审核与补件','研究动态','互动','邀请','任务','订阅摘要']) {
+    labels.set('静音'+category,'Mute '+labels.get(category));
+    labels.set('恢复'+category,'Unmute '+labels.get(category));
+  }
   const selectors = [
+    '.hub-tiles > .hub-panel > h2', '.hub-panel:has(> .hub-field) > h2',
+    '.desk-block > h3', '.desk-form > .desk-hint', '.desk-block > .desk-hint', '.device-row > strong',
+    '.desk-panel .action-bar > strong', '.private-note dt',
     '.skip-link', '.header-inner nav', '.header-inner nav a', '.brand', '.site-footer a', '.site-footer > span',
     '.search-intro h1', '.search-intro h1 span', '.search-intro p', '.search-line', '.search-line .sr-only',
     '.topic-search h2', '.topic-links a', '.constellation a[data-map-topic]', '.topic-hint a',
@@ -483,7 +559,7 @@
   ].join(',');
   const exclusions = '.pref-tools, [translate=no], [contenteditable], pre, code, .result-title, .result-description, '
     + '.result-meta, .result-match, .trends-list, .person-name, .detail-abstract, .library-title, .hub-paper, '
-    + '.list-preview, .private-note, .record-terms a, .hotspot-choice, .claim-evidence, #external-expansions, '
+    + '.list-preview, .private-note dd, .record-terms a, .hotspot-choice, .claim-evidence, #external-expansions, '
     + '.lab-record > label, .claim-row, .material-data, .queue-filter select[name=topic], .library-item .result-link, '
     + 'label:has(input[name^="pin-"]), #research-card a, #research-card label, option[value^="f:"]';
   const original = new WeakMap();
@@ -555,6 +631,12 @@
       const exportCount = label.match(/^导出 (\d+) 条$/);
       const library = label.match(/^(我的收藏|阅读记录|检索历史)（(\d+)）$/);
       const version = label.match(/^(真实数据|演示数据) · (R\d+)$/);
+      const unread = label.match(/^未读 (\d+)$/);
+      const selected = label.match(/^已选 (\d+) 项$/);
+      const importing = label.match(/^确认新增 (\d+) 条$/);
+      if (unread && control.matches('.action-bar > strong')) target = unread[1] + ' unread';
+      if (selected && control.matches('.action-bar > strong')) target = selected[1] + ' selected';
+      if (importing && control.matches('button')) target = 'Import ' + importing[1] + ' records';
       if (count && control.matches('#result-summary')) target = count[1] + ' results';
       if (exportCount && control.matches('.export-bar button')) target = 'Export ' + exportCount[1];
       if (library && control.matches('.desk-heading h2')) target = labels.get(library[1]) + ' (' + library[2] + ')';
