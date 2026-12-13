@@ -6,15 +6,16 @@
     csv:['CSV','csv'], xlsx:['Excel','xlsx']
   };
   const text = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+  const ui = label => globalThis.uiText?.(label) ?? label;
   const names = work => (work.contributors || []).map(p => text(p.name)).filter(Boolean);
   const year = work => text(work.year || work.dateValue?.match(/^\d{4}/)?.[0]);
   const originalId = w => text(w.sourceKey || w.primarySourceKey || w.identifier || w.doi);
   const provenance = w => [
-    w.primarySourceName && '来源 '+text(w.primarySourceName),
-    w.revision!=null && '目录 R'+w.revision,
-    w.contentRevision!=null && '题录 R'+w.contentRevision,
-    originalId(w) && '原始标识 '+originalId(w),
-    w.lifecycleState==='RETRACTED' && '已撤稿'
+    w.primarySourceName && ui('来源')+' '+text(w.primarySourceName),
+    w.revision!=null && ui('目录 R')+w.revision,
+    w.contentRevision!=null && ui('题录 R')+w.contentRevision,
+    originalId(w) && ui('原始标识')+' '+originalId(w),
+    w.lifecycleState==='RETRACTED' && ui('已撤稿')
   ].filter(Boolean).join(' · ');
   const doiUrl = w => w.doi ? 'https://doi.org/' + w.doi.split('/').map(encodeURIComponent).join('/') : '';
   const pages = d => text(d.pages || d.pageOrArticleNumber || d.articleNumber ||
@@ -69,9 +70,9 @@
   }
 
   function table(works) {
-    return [['题名','作者或贡献者','年份','载体','DOI','成果编号','类型','被引次数','开放获取','数据集','成果 ID','目录版本','原始标识','来源','题录版本','记录状态'],
+    return [['题名','作者或贡献者','年份','载体','DOI','成果编号','类型','被引次数','开放获取','数据集','成果 ID','目录版本','原始标识','来源','题录版本','记录状态'].map(ui),
       ...works.map(w => [w.title,names(w).join('、'),year(w),w.venue,w.doi,w.identifier,w.type,w.citationCount,
-        w.oaStatus,w.simulated ? '演示数据' : '真实数据',w.id,w.revision,originalId(w),w.primarySourceName,w.contentRevision,w.lifecycleState].map(text))];
+        w.oaStatus,ui(w.simulated ? '演示数据' : '真实数据'),w.id,w.revision,originalId(w),w.primarySourceName,w.contentRevision,w.lifecycleState].map(text))];
   }
   function csv(value) {
     // Always quote, and prevent a title or author from becoming a spreadsheet formula.
@@ -125,7 +126,7 @@
     return archive({
       '[Content_Types].xml':'<Types xmlns="' + base + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
       '_rels/.rels':link('officeDocument','xl/workbook.xml'),
-      'xl/workbook.xml':'<workbook xmlns="' + main + '" xmlns:r="' + rel + '"><sheets><sheet name="学术成果" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      'xl/workbook.xml':'<workbook xmlns="' + main + '" xmlns:r="' + rel + '"><sheets><sheet name="'+ui('学术成果').trim()+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
       'xl/_rels/workbook.xml.rels':link('worksheet','worksheets/sheet1.xml'),
       'xl/worksheets/sheet1.xml':'<worksheet xmlns="' + main + '"><cols>' + cols + '</cols><sheetData>' + body + '</sheetData><autoFilter ref="A1:' + column(width) + Math.max(1,rows.length) + '"/></worksheet>'
     });
@@ -137,7 +138,7 @@
     // Keep the citation itself copyable in its standard style. The text download
     // includes a separate source index in the same order as the bibliography.
     const index = (format==='apa'||format==='gb') && works.some(w=>provenance(w))
-      ? '\r\n\r\n题录来源（按参考文献顺序）\r\n'+works.map((w,i)=>'['+(i+1)+'] '+(provenance(w)||'来源未知')).join('\r\n')
+      ? '\r\n\r\n'+ui('题录来源（按参考文献顺序）')+'\r\n'+works.map((w,i)=>'['+(i+1)+'] '+(provenance(w)||ui('来源未知'))).join('\r\n')
       : '';
     return new Blob([data + index + '\r\n'], {type:format === 'csv' ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8'});
   }
@@ -164,7 +165,7 @@
       try {
         const works = await selection();
         if (!works.length) return;
-        save(build(works,select.value), '学术成果-' + works.length + '.' + formats[select.value][1]);
+        save(build(works,select.value), ui('学术成果-') + works.length + '.' + formats[select.value][1]);
       } finally { button.disabled=false; }
     });
     box.append(select,button);
@@ -194,6 +195,8 @@
       catch { output.select(); copy.textContent = '请手动复制'; }
     });
     select.addEventListener('change', refresh);
+    box.addEventListener('toggle', () => { if (box.open) refresh(); });
+    box.addEventListener('academic-refresh-citation', refresh);
     refresh();
     bar.append(copy);
     const hint = document.createElement('small');
@@ -203,5 +206,12 @@
   }
   const api = {exportBar, cite, save, build, citation, workbook};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else window.PaperTools = api;
+  else {
+    window.PaperTools = api;
+    window.addEventListener('academic-languagechange', () => {
+      for (const box of document.querySelectorAll('details.citation[open]')) {
+        box.dispatchEvent(new Event('academic-refresh-citation'));
+      }
+    });
+  }
 })();

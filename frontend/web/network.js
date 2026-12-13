@@ -3,6 +3,7 @@ import {node, button, field, form, controls, facts, paging, link, disclosure, pa
 const graphKeys = ['q','topic','scholar','author','institution','sourceInstitution','field','venue','publisher','oa','from','to','excludeRetracted','includeDescendants','institutionScope','booleanQuery','openFulltext','ccfTier','jcr','cas','variant'];
 const pair = edge => [edge.source, edge.target].sort().join('\n');
 const other = (edge,id) => edge.source === id ? edge.target : edge.source;
+const ui = text => window.uiText?.(text) ?? text;
 
 const palette = ['#7b8cff','#bc85ff','#54d6e9','#63e1b2','#ed93d1','#ffc580','#85bbff','#abb6d6'];
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
@@ -206,7 +207,7 @@ function drawGraph(container, graph, adjacent, select, inspect, icon) {
       tiers.forEach((hop,i) => {
         const x = screenX(tiers.length === 1 ? 0 : 3.2*i/(tiers.length-1)-1.6);
         ctx.fillStyle='#aab6d9';
-        ctx.fillText(Number.isFinite(hop) ? (hop ? hop+' 跳' : '起点') : '不连通',x,20);
+        ctx.fillText(ui(Number.isFinite(hop) ? (hop ? hop+' 跳' : '起点') : '不连通'),x,20);
         ctx.fillStyle='#778dee22';
         ctx.fillRect(x,40,1,height-60);
       });
@@ -268,7 +269,7 @@ function drawGraph(container, graph, adjacent, select, inspect, icon) {
       if (mobile && hover !== link && focusEdge !== link.key) continue;
       const {a,b,midX:x,midY:y} = link;
       if (Math.hypot(a.left-b.left,a.top-b.top)<100) continue;
-      const label = link.edge.weight+' 篇';
+      const label = ui(link.edge.weight+' 篇');
       ctx.font='12px "Microsoft YaHei", sans-serif';
       const size = ctx.measureText(label).width/2+9;
       ctx.beginPath(); ctx.roundRect(x-size,y-11,2*size,22,7);
@@ -487,6 +488,7 @@ function drawGraph(container, graph, adjacent, select, inspect, icon) {
   container.append(bar,stage,key,modeHint);
   switchMode('cluster');
   const observer=new ResizeObserver(drawSoon);
+  window.addEventListener('academic-languagechange',drawSoon);
   observer.observe(canvas);
   return {
     color(id) { return points.get(id)?.group.color || palette[0]; },
@@ -513,6 +515,7 @@ function drawGraph(container, graph, adjacent, select, inspect, icon) {
     },
     close() {
       closed=true; observer.disconnect();
+      window.removeEventListener('academic-languagechange',drawSoon);
       cancelAnimationFrame(frame);
       canvas.width=canvas.height=0;
     }
@@ -557,7 +560,8 @@ export function mountNetwork(host, {state, api, status, signal, detailUrl, showC
       displayedScope = nextScope;
     } catch (error) {
       if (signal.aborted || ticket !== request) return;
-      status.textContent = error.message + (chart ? ' 下方仍显示前一次成功加载的网络。' : '');
+      status.textContent = error.message;
+      if (chart) status.append(node('span',' 下方仍显示前一次成功加载的网络。'));
       if (error.status===410) advanced.open=true;
     } finally {
       if (ticket === request) {
@@ -621,7 +625,9 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
   ]));
   overview.append(metricsBar);
   output.append(overview);
-  const notes = disclosure('统计口径',node('p',graph.notes+' 图例按论文署名时的机构组合分组，至少共同发表 '+(metrics.minWeight||1)+' 篇论文才计入合作关系。','directory-note'));
+  const explanation=node('p',graph.notes,'directory-note');
+  explanation.append(node('span',' 图例按论文署名时的机构组合分组，至少共同发表 '+(metrics.minWeight||1)+' 篇论文才计入合作关系。'));
+  const notes = disclosure('统计口径',explanation);
   if (!graph.nodes.length) {
     const empty = node('div',null,'directory-empty');
     empty.append(icon('network'),node('h3','当前范围没有可识别的学者节点'),node('p',metrics.totalPapers ?
@@ -678,6 +684,7 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
       marker.textContent = '已将 ' + person.name + ' 设为' + role + '。';
     };
     const name = node('h3',person.name);
+    name.translate = false;
     name.append(node('span',person.id));
     const identity = node('div',null,'network-identity');
     const monogram = node('span',Array.from(person.name)[0],'directory-avatar');
@@ -696,6 +703,7 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
         listPages(edges.slice().sort((a,b)=>b.weight-a.weight),edge=>{
           const id=other(edge,person.id);
           const neighbor=button(label(id),()=>select(people.get(id)));
+          neighbor.translate=false;
           const proof=button(edge.weight+' 篇',()=>readEvidence(edge));
           proof.title='查看与'+people.get(id).name+'共同署名的论文';
           proof.append(icon('paper'));
@@ -724,7 +732,9 @@ function renderNetwork(output,{api,graph,scope,detailUrl,signal,icon}) {
       rows.start = page*data.size+1;
       for (const item of data.items) {
         const row = node('li');
-        row.append(link(item.title,detailUrl(item,scope)));
+        const paper = link(item.title,detailUrl(item,scope));
+        paper.translate = false;
+        row.append(paper);
         if (item.year) row.append(node('span',item.year));
         rows.append(row);
       }

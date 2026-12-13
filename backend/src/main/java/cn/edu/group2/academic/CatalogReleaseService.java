@@ -46,11 +46,30 @@ public class CatalogReleaseService implements ApplicationRunner {
         if(revision<=number(policy,"legacyThroughRevision")) return number(policy,"legacyProtectedUntil");
         throw unavailable();
     }
-    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    // One statement observes publication, retention and expiry in the same snapshot.
+    // Standalone validation needs no separate transaction; callers inside a catalog
+    // transaction continue to use that transaction's repeatable-read snapshot.
     public long resolve(Long requested) {
-        long current=latest(),revision=requested==null?current:requested;var policy=state();
+        var policy=db.one("""
+            SELECT r.revision AS current_revision,p.minimum_available_revision,
+                   p.legacy_through_revision,p.legacy_protected_until,
+                   h.revision AS history_revision,h.expires_at
+            FROM catalog_release r JOIN catalog_retention p ON p.id=r.id
+            LEFT JOIN catalog_release_history h ON h.revision=?
+            WHERE r.id=1
+            """,requested==null?-1L:requested);
+        if(policy.get("legacyProtectedUntil")==null)
+            throw new ApiException(503,"RELEASE_INITIALIZING","目录保留策略正在初始化，请稍后重试");
+        long current=number(policy,"currentRevision"),revision=requested==null?current:requested;
         if(revision<0||revision>current||revision<number(policy,"minimumAvailableRevision")) throw unavailable();
-        Long until=expiry(policy,current,revision);if(until!=null&&until<=Db.now()) throw unavailable();
+        if(revision==current) return current;
+        if(policy.get("historyRevision")!=null) {
+            if(policy.get("expiresAt")==null)
+                throw new ApiException(503,"RELEASE_STATE","目录发布登记不完整，请联系管理员核对");
+            if(number(policy,"expiresAt")<=Db.now()) throw unavailable();
+        } else if(revision>number(policy,"legacyThroughRevision")||number(policy,"legacyProtectedUntil")<=Db.now()) {
+            throw unavailable();
+        }
         return revision;
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)

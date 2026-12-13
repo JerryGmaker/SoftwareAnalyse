@@ -477,7 +477,7 @@
     '邮件频率':'Email frequency','即时':'Immediate','每日':'Daily','每周':'Weekly','保存提醒偏好':'Save email preferences',
     '发送验证邮件':'Send verification email','验证邮箱':'Verify email','验证或更换邮箱':'Verify or change email',
     '导出个人数据':'Export my data','清空检索与阅读记录':'Clear search and reading history','个人数据':'Personal data',
-    '输入「确认注销」':'Type 确认注销 to confirm','永久注销账号':'Permanently close account','注销账号':'Close account',
+    '输入「确认注销」':'Type DELETE to confirm','永久注销账号':'Permanently close account','注销账号':'Close account',
     '将退出所有设备，清理私人资料、笔记、收藏、订阅和履历，解除本人门户与成果关联。公共成果、共同作者的贡献、审核材料和审计记录会保留。操作不可撤销。':
       'All devices will be signed out. This deletes your profile, notes, bookmarks and alerts and unlinks your works. Public records, coauthor contributions, review evidence and audit records remain. This cannot be undone.',
     '此站点未启用邮件服务，邮箱验证、密码找回和邮件提醒暂不可用。':
@@ -534,36 +534,24 @@
     labels.set('静音'+category,'Mute '+labels.get(category));
     labels.set('恢复'+category,'Unmute '+labels.get(category));
   }
-  const selectors = [
-    '.hub-tiles > .hub-panel > h2', '.hub-panel:has(> .hub-field) > h2',
-    '.desk-block > h3', '.desk-form > .desk-hint', '.desk-block > .desk-hint', '.device-row > strong',
-    '.desk-panel .action-bar > strong', '.private-note dt',
-    '.skip-link', '.header-inner nav', '.header-inner nav a', '.brand', '.site-footer a', '.site-footer > span',
-    '.search-intro h1', '.search-intro h1 span', '.search-intro p', '.search-line', '.search-line .sr-only',
-    '.topic-search h2', '.topic-links a', '.constellation a[data-map-topic]', '.topic-hint a',
-    '.research-shortcuts a', '.research-shortcuts button', '.selection-menu a', '.selection-menu button',
-    '#results-heading', '#stats-heading', '.filter-content h2', '#boolean-search-help', '#external-search-form > small',
-    '#search-form .sr-only', '.search-line select > option[value]', '#search-form select:not([name=institution]) > option[value]',
-    '#external-search select > option[value]', '.jump-trends', '.shelf a', '.shelf h2', '.trends-head h2',
-    '.trends-grid h3', '.trends-switch button', '.catalog-label [data-dataset-label]', '.summary-links a', '.summary-links button',
-    '.card-info > .result-type', '.detail-flags > span', '.detail-section h3', '.detail-version', '.record-terms > span:first-child', '.trends-empty', '#result-summary', '.detail-section dt', '.detail-maintain a',
-    '.detail-jump button', '.detail-toolbar a', '.stat-section h2', '.open-label', '.record-tools a:not([data-route])',
-    '.primary-button', 'button.secondary-button', 'a.page-link', 'button.page-link', '.library-favorite',
-    '.preview-open', '.reset-button', '.more-topics', '.map-toggle', '.library-remove', '.batch-toggle',
-    'button[data-desk]', 'button[aria-label]', '.auth-switch > p', '.auth-switch a', '.auth-switch',
-    '.auth-copy h2', '.auth-copy h2 span', '#auth-intro', '#auth-heading', '#auth-message', '.auth-form small',
-    '#workspace-title', '.desk-section-label', '.desk-heading h2', '.desk-panel > div > h2', '.desk-panel .state-tag',
-    '.desk-panel select > option[value]', '.desk-panel .desk-overview a > span', '#directory-nav a',
-    '.hub-links a', '.hub-intro h1', '.hub-intro p', '.hub-panel:has(> .hub-side) > h2', '.hub-panel:has(> .muted) > h2', '.hub-empty', '.hub-panel > .muted', '.workspace-user span', '.desk-overview a > span', '.hub-intro nav a', '.hub-tabs a', '.hub-field > span',
-    'input[placeholder]', 'textarea[placeholder]', '[aria-label]', 'label:not([for^=work])', 'summary'
-  ].join(',');
-  const exclusions = '.pref-tools, [translate=no], [contenteditable], pre, code, .result-title, .result-description, '
-    + '.result-meta, .result-match, .trends-list, .person-name, .detail-abstract, .library-title, .hub-paper, '
-    + '.list-preview, .private-note dd, .record-terms a, .hotspot-choice, .claim-evidence, #external-expansions, '
-    + '.lab-record > label, .claim-row, .material-data, .queue-filter select[name=topic], .library-item .result-link, '
-    + 'label:has(input[name^="pin-"]), #research-card a, #research-card label, option[value^="f:"]';
+  // Extend the shared vocabulary without changing stable values, request parameters or stored content.
+  const patterns = [];
+  for (const pack of window.AcademicEnglish || []) {
+    for (const [zh,en] of Object.entries(pack.labels || {})) {
+      if (!labels.has(zh)) labels.set(zh,en);
+    }
+    patterns.push(...(pack.patterns || []));
+  }
+  labels.set('学者与合作网络','Scholars & collaboration');
+  labels.set('科研关联','Research connections');
+  labels.set('研究协作','Collaboration');
+
+  const exclusions = 'script, style, noscript, .pref-tools, [translate=no], [contenteditable], pre, code, '
+    + '.result-title, .result-description, .person-name, .detail-abstract, '
+    + '.private-note dd, .record-terms a, .claim-evidence, #external-expansions > *, '
+    + '.material-data, .library-item .result-link, label:has(input[name^="pin-"])';
   const original = new WeakMap();
-  const attrs = ['placeholder', 'aria-label', 'title'];
+  const attrs = ['placeholder','aria-label','aria-description','aria-valuetext','title','alt','data-label'];
   let language = 'zh-CN';
   let appearance = 'dark';
   const tools = document.createElement('div');
@@ -609,6 +597,38 @@
   const notice = document.createElement('p');
   panel.append(notice);
 
+  const han = /[\u3400-\u9fff]/;
+  const translating = new Set();
+  function translate(label) {
+    if (!label || !han.test(label)) return label;
+    if (labels.has(label)) return labels.get(label);
+    if (translating.has(label) || translating.size >= 8) return label;
+    translating.add(label);
+    try {
+      for (const [pattern,replacement] of patterns) {
+        const match = pattern.exec(label);
+        if (match) {
+          // Pluralize the interface template, never text captured from a person's data.
+          const template = typeof replacement === 'string'
+            ? replacement.replace(/\$(\d+) (results|papers|records|works|items|citations|pages|requests|members)\b/g,
+              (phrase,n) => match[n] === '1' ? phrase.slice(0,-1) : phrase)
+            : replacement;
+          const value = label.replace(pattern,template);
+          if (value !== label) return value;
+        }
+      }
+      if (label.includes(' · ')) return label.split(' · ').map(translate).join(' · ');
+      return label;
+    } finally {
+      translating.delete(label);
+    }
+  }
+  window.uiText = text => {
+    if (language !== 'en' || typeof text !== 'string') return text;
+    const key = text.trim();
+    return text.replace(key, () => translate(key));
+  };
+
   function localize(node, attribute) {
     const text = attribute ? node.getAttribute(attribute) : node.data;
     if (!text) return;
@@ -623,6 +643,7 @@
       return;
     }
     const label = text.trim();
+    if (!han.test(label)) return;
     let target = labels.get(label);
     if (label === '研究空间' && !attribute && node.parentElement.matches('.auth-copy h2 span')) target = 'research space';
     if (!target && !attribute) {
@@ -636,14 +657,15 @@
       const importing = label.match(/^确认新增 (\d+) 条$/);
       if (unread && control.matches('.action-bar > strong')) target = unread[1] + ' unread';
       if (selected && control.matches('.action-bar > strong')) target = selected[1] + ' selected';
-      if (importing && control.matches('button')) target = 'Import ' + importing[1] + ' records';
-      if (count && control.matches('#result-summary')) target = count[1] + ' results';
+      if (importing && control.matches('button')) target = 'Import ' + importing[1] + (importing[1]==='1' ? ' record' : ' records');
+      if (count && control.matches('#result-summary')) target = count[1] + (count[1]==='1' ? ' result' : ' results');
       if (exportCount && control.matches('.export-bar button')) target = 'Export ' + exportCount[1];
       if (library && control.matches('.desk-heading h2')) target = labels.get(library[1]) + ' (' + library[2] + ')';
       if (version && control.matches('.detail-version')) target = labels.get(version[1]) + ' · ' + version[2];
     }
-    if (!target) return;
-    const translated = text.replace(label, target);
+    target ||= translate(label);
+    if (!target || target === label) return;
+    const translated = text.replace(label, () => target);
     history[key] = {source:text, translated};
     original.set(node, history);
     if (attribute) node.setAttribute(attribute, translated);
@@ -651,7 +673,7 @@
   }
 
   function localizeControl(element) {
-    if (!element?.matches(selectors) || element.closest(exclusions)) return;
+    if (!element || element.closest(exclusions)) return;
     for (const attribute of attrs) localize(element, attribute);
     if (element.matches('textarea, input, select, [role=textbox]')) return;
     if (element.matches('option') && (!element.hasAttribute('value') || element.closest('datalist'))) return;
@@ -660,8 +682,16 @@
   }
   function localizeTree(element) {
     localizeControl(element);
-    element.querySelectorAll(selectors).forEach(localizeControl);
+    element.querySelectorAll('*').forEach(localizeControl);
   }
+  window.localizeTree = localizeTree;
+  window.uiSource = function source(element) {
+    if (element.nodeType === Node.TEXT_NODE) {
+      const record = original.get(element)?.text;
+      return record?.translated === element.data ? record.source : element.data;
+    }
+    return Array.from(element.childNodes,source).join('');
+  };
   const observer = new MutationObserver(records => {
     const edits = new Set();
     const trees = new Set();
@@ -691,17 +721,22 @@
       button.textContent = english ? en : zh;
       button.setAttribute('aria-pressed', String(value === (key === 'language' ? language : appearance)));
     }
-    notice.textContent = english ? 'Records, user content and some service messages keep their original language.' :
-      '仅切换常用界面文字，论文内容和个人资料保持原文。';
+    notice.textContent = english ? 'Paper titles, author names and personal content stay in their original language.' :
+      '切换界面语言，论文、作者姓名和个人内容保留原文。';
     if (root.lang === language && root.dataset.interfaceLanguage) return;
     observer.disconnect();
     const wasEnglish = root.dataset.interfaceLanguage === 'en';
     root.lang = language;
     root.dataset.interfaceLanguage = language;
-    if (english || wasEnglish) localizeTree(document.body);
-    if (english) {
-      observer.observe(document.body, {childList:true, characterData:true, attributes:true, attributeFilter:attrs, subtree:true});
+    if (english || wasEnglish) {
+      localizeTree(document.body);
+      const title = document.querySelector('title');
+      if (title) localizeControl(title);
     }
+    if (english) {
+      observer.observe(document.documentElement, {childList:true, characterData:true, attributes:true, attributeFilter:attrs, subtree:true});
+    }
+    window.dispatchEvent(new CustomEvent('academic-languagechange', {detail:{language}}));
   }
   function restore() {
     let saved;

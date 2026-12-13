@@ -112,8 +112,13 @@ function rankingImport(view) {
           !operation.elements.authorized.checked) return;
       const title = scheme === 'JCR' ? 'JCR' : '中科院';
       const description = editionYear + ' 年 ' + title + ' 分区，共 ' + clean.length + ' 条';
-      if (!window.confirm('将在 R' + currentRevision + ' 的基础上整表替换' + title + '分区名录。\n' +
-        description + '\n' + sourceName + '\n' + sourceUrl + '\n确认公开发布？')) return;
+      const notice = document.documentElement.lang === 'en'
+        ? 'Replace the entire ' + scheme + ' list at R' + currentRevision + '?\n' +
+          editionYear + ' ' + scheme + ' rankings (' + clean.length + ' entries)\n' +
+          sourceName + '\n' + sourceUrl + '\nPublish to the public catalog?'
+        : '将在 R' + currentRevision + ' 的基础上整表替换' + title + '分区名录。\n' +
+          description + '\n' + sourceName + '\n' + sourceUrl + '\n确认公开发布？';
+      if (!window.confirm(notice)) return;
       const result = await view.api('/api/admin/journal-rankings/' + scheme,{method:'PUT',
         body:{baseRevision:currentRevision,editionYear,sourceName,sourceUrl,publishAuthorized:true,entries:clean}});
       operation.reset();

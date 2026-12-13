@@ -4,7 +4,7 @@ import { mountMyQuota } from './openalex-quota.js';
 import { mountAdmin } from './management.js';
 import { mountFeedback } from './feedback.js';
 import { mountProfile, mountOutcomes, deskIcon, deskEmpty, loadOverview } from './personal.js';
-import { node, disclosure, button as actionButton } from './ui.js';
+import { uiText, original, literal, inline, node, disclosure, button as actionButton } from './ui.js';
 import { mountLab, mountCompare } from './workspace-lab.js';
 import { mountSubscriptions, mountInbox } from './workspace-tools.js';
 import { mountResume, mountPrivacy } from './workspace-profile.js';
@@ -43,6 +43,9 @@ function statusTag(state) {
   tag.dataset.state = state;
   return tag;
 }
+function isNamedTarget(claim) {
+  return claim.targetLabel && !['IDENTITY','CORRECTION'].includes(claim.kind);
+}
 function date(value) {
   return value == null ? '' : new Date(value).toLocaleString('zh-CN', {hour12:false});
 }
@@ -74,7 +77,10 @@ const displayValues = {
 function material(value, key) {
   if (value == null || value === '') return node('span', '—');
   if (typeof value === 'boolean') return node('span', value ? '是' : '否');
-  if (typeof value !== 'object') return node('span', Object.hasOwn(displayValues,key) && Object.hasOwn(displayValues[key],value) ? displayValues[key][value] : value);
+  if (typeof value !== 'object') {
+    if (key==='申请类型'||key==='贡献角色') return node('span',value);
+    return Object.hasOwn(displayValues,key) && Object.hasOwn(displayValues[key],value) ? node('span',displayValues[key][value]) : literal(value);
+  }
   if (Array.isArray(value)) {
     if (!value.length) return node('span', '无');
     const list = node('ul');
@@ -233,7 +239,8 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
         const row = button('', () => detail(c.id));
         row.className = 'claim-row';
         const text = node('span', null, 'claim-row-main');
-        text.append(node('strong', c.targetLabel || kinds[c.kind]), node('small', [kinds[c.kind], c.applicantName, date(c.updatedAt)].filter(Boolean).join(' · ')));
+        text.append(isNamedTarget(c) ? original(node('strong', c.targetLabel)) : node('strong', c.targetLabel || kinds[c.kind]),
+          inline(node('small'), [kinds[c.kind], c.applicantName && literal(c.applicantName), date(c.updatedAt)]));
         row.append(text, statusTag(c.state), deskIcon('next'));
         rows.append(row);
       }
@@ -272,7 +279,8 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
     function choose(item) {
       targetId = item.id;
       contributionRole = revoke ? item.contributionRole : contributions[item.type] || '';
-      picked.textContent = '已选择 · ' + (item.title || item.name) + (contributionRole ? '（' + roleNames[contributionRole] + '）' : '') + ' · ' + item.id;
+      picked.replaceChildren();
+      inline(picked, ['已选择', literal(item.title || item.name), contributionRole && roleNames[contributionRole], item.id]);
     }
     if (kind !== 'IDENTITY') {
       const lookup = node('div',null,'form-grid');
@@ -338,12 +346,12 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
       const nav = node('div',null,'action-bar');
       nav.append(backButton(),button('刷新详情',() => detail(id)));
       heading(v, c.targetLabel || kinds[c.kind], nav);
-      if (c.targetLabel) v.body.querySelector('.desk-heading h2').translate = false;
+      if (isNamedTarget(c)) v.body.querySelector('.desk-heading h2').translate = false;
       v.body.append(statusTag(c.state), material({
         '申请类型':kinds[c.kind], '申请编号':c.id, '申请对象编号':c.targetId !== c.id ? c.targetId : null,
         '贡献角色':roleNames[c.contributionRole], '最近更新':date(c.updatedAt), '处理说明':c.reason
       }));
-      v.body.append(node('h3','申请材料'), node('p',c.evidence,'material-data'));
+      v.body.append(node('h3','申请材料'), original(node('p',c.evidence,'material-data')));
       for (const [key,title] of [['institution','机构资料与重复候选'],['portal','学者资料与关联候选'],['supplement','申报成果与近似记录'],['correction','拟修订内容与当前题录'],['indexRequest','补采范围、预检与处理进度']]) {
         if (!c[key]) continue;
         const box = disclosure(title,material(c[key]));
@@ -397,7 +405,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
           }
           const evidence = memo(c.evidence);
           const send = button(c.state === 'DRAFT' ? '提交审核' : '补充并重新提交',() => {
-            if (!evidence.value.trim()) { evidence.setCustomValidity('请填写核验依据。'); evidence.reportValidity(); return; }
+            if (!evidence.value.trim()) { evidence.setCustomValidity(uiText('请填写核验依据。')); evidence.reportValidity(); return; }
             action('SUBMIT',{evidence:evidence.value.trim()});
           },true);
           evidence.oninput = () => evidence.setCustomValidity('');
@@ -408,7 +416,7 @@ export function mountWorkspace(container, {user, request, refreshUser, route, su
           controls.append(button('重新申请', () => compose(c.kind,target), true));
         }
         if (!['APPROVED','REJECTED','WITHDRAWN','NO_DATA'].includes(c.state)) {
-          controls.append(button('撤回申请',() => { if (window.confirm('确认撤回本次申请？撤回后需新建申请才能再次申报。')) action('WITHDRAW'); }));
+          controls.append(button('撤回申请',() => { if (window.confirm(uiText('确认撤回本次申请？撤回后需新建申请才能再次申报。'))) action('WITHDRAW'); }));
         }
       }
       if (user.role !== 'ADMIN') return;

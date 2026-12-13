@@ -124,7 +124,9 @@
       externalStatus.textContent = [`${data.items.length} 项外部结果`, ...summaries].join(' · ');
       for (const work of data.items) {
         const row = el('li', 'result-card');
-        row.append(el('h3', '', work.title));
+        const titleNode = el('h3', '', work.title);
+        titleNode.translate = false;
+        row.append(titleNode);
         const info = [work.year, work.venue, work.doi].filter(Boolean).join(' · ');
         if (info) row.append(el('p', '', info));
         const versions = el('ul');
@@ -337,7 +339,11 @@
       const selected = institution.value;
       const sources = reference.sourceInstitutions || [];
       institution.replaceChildren(new Option(reference.institutions.length ? '全部机构' : '暂无历史署名机构', ''));
-      for (const row of reference.institutions) institution.add(new Option(row.name, row.id));
+      for (const row of reference.institutions) {
+        const option = new Option(row.name, row.id);
+        option.translate = false;
+        institution.add(option);
+      }
       if (selected && !Array.from(institution.options).some(o => o.value === selected)) institution.add(new Option(selected, selected));
       institution.value = selected;
       institution.disabled = !selected && !reference.institutions.length;
@@ -366,7 +372,7 @@
       if (sources.length) notes.push('来源机构按整篇论文匹配，可输入部分名称，候选最多显示 100 家。');
       else if (dataset === 'real') notes.push('此版本暂无经来源标识核验的论文机构。');
       if (!reference.fields.length) notes.push('当前成果暂未分类，暂无可用领域。');
-      status.textContent = notes.join(' ');
+      status.replaceChildren(...notes.map((note,i)=>el('span','',(i?' ':'')+note)));
       referenceRevision = scope;
     } catch (e) { if (e.name !== 'AbortError') status.textContent = '暂时无法读取机构和领域选项，收起后重新展开可重试。'; }
   }
@@ -497,6 +503,7 @@
 
   function renderCatalog(data, state) {
     const topic = topicLinks.find(link => link.dataset.topic === state.get('topic'));
+    const topicName = topic && (window.uiSource?.(topic) ?? topic.textContent);
     const filtered = ['q', 'topic', 'type', 'from', 'to', ...advancedKeys].some(key => state.get(key));
     const query = state.get('q');
     const suggestions = data.arxivId ? [] : agentControls(data, query);
@@ -516,15 +523,17 @@
     if (data.searchSuggestions?.length) {
       const options = el('p', 'search-suggestions', '可进一步检索');
       for (const query of data.searchSuggestions) {
-        options.append(routeLink(query, { q: query, variant: null, page: null }, 'page-link'));
+        const suggestion = routeLink(query, { q: query, variant: null, page: null }, 'page-link');
+        suggestion.translate = false;
+        options.append(suggestion);
       }
       suggestions.push(options);
     }
     summary.textContent = data.quickSearch ? '' : topic
-      ? topic.textContent + ' · 共 ' + format.format(data.total) + ' 篇论文'
+      ? topicName + ' · 共 ' + format.format(data.total) + ' 篇论文'
       : '共 ' + format.format(data.total) + ' 项成果';
     if (data.quickSearch) {
-      summary.textContent = topic ? topic.textContent + ' · 快速结果' : '快速结果';
+      summary.textContent = topic ? topicName + ' · 快速结果' : '快速结果';
       summary.append(' · ', routeLink('完整检索与精确总数', { complete: 'true', page: null }, 'page-link'));
     }
     if (data.exactLookup) {
@@ -545,6 +554,7 @@
       } else {
         const label = data.dataset === 'demo' ? '该版本的演示目录' : '该版本的真实成果目录';
         const box = notice('暂无已发布成果', label + '暂时为空。成果发布后可重新查看最新目录。');
+        box.dataset.unpublished = '';
         box.append(routeLink('查看最新目录', { revision: null }, 'page-link'));
         results.replaceChildren(box);
       }
@@ -556,6 +566,7 @@
       const badge = el('span', 'result-type', types[work.type] || '成果');
       badge.dataset.type = work.type;
       const title = el('h3', 'result-title');
+      title.translate = false;
       title.append(routeLink(work.title, { work: work.id }, 'result-link'));
       const people = (work.contributors || []).map(person => person.name).filter(Boolean).join('、');
       const meta = [people, work.venue, work.dateValue || work.year].filter(Boolean).join(' · ');
@@ -563,7 +574,10 @@
       if (meta) card.append(el('p', 'result-meta', meta));
       if (work.expandedMatchQuery) card.append(el('p', 'result-match', '术语扩展命中 · ' + work.expandedMatchQuery));
       if (work.abstractSnippet) card.append(el('p', 'result-description', work.abstractSnippet));
-      for (const part of card.querySelectorAll('.result-link,.result-description,.result-meta')) highlight(part,query);
+      for (const part of card.querySelectorAll('.result-link,.result-description,.result-meta')) {
+        part.translate = false;
+        highlight(part,query);
+      }
       return card;
     });
     results.replaceChildren(...suggestions, ...cards);
@@ -690,7 +704,10 @@
       }
       const display = values.map(value => {
         if (control?.type === 'checkbox') return '';
-        if (control?.options) return Array.from(control.options).find(option => option.value === value)?.text || value;
+        if (control?.options) {
+          const option = Array.from(control.options).find(option => option.value === value);
+          return option ? (window.uiSource?.(option) ?? option.text) : value;
+        }
         return value;
       }).join('、');
       const caption = display ? label + ' · ' + display : label;
@@ -865,7 +882,8 @@
     const values = new FormData(form);
     const from = values.get('fromYear');
     const to = values.get('toYear');
-    toYear.setCustomValidity(from && to && Number(from) > Number(to) ? '结束年份不能早于起始年份。' : '');
+    const yearWarning = '结束年份不能早于起始年份。';
+    toYear.setCustomValidity(from && to && Number(from) > Number(to) ? (window.uiText?.(yearWarning) ?? yearWarning) : '');
     if (!form.reportValidity()) return;
     advanced.open = false;
     external.open = false;

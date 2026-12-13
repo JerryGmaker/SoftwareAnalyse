@@ -2,6 +2,7 @@
   'use strict';
   const {api,root,panel,el,field,row,val,button,primary,muted,query,ids,dataset,revision,
          url,link,token,paper,nav,selected,msg}=Hub;
+  const {raw}=Hub;
   const share=new URLSearchParams(location.hash.slice(1)).get('share');
   const listId=query.get('list'), topic=query.get('topic');
   const labels={PRIVATE:'仅自己',LINK:'持链接可读',PUBLIC:'公开专题'};
@@ -9,7 +10,7 @@
     const side=el('aside',null,'hub-side');
     side.append(link('从检索结果新建',url('./'),'page-link'),link('浏览公开专题',url('lists.html',{browse:1}),'page-link'));
     for(const item of records){
-      const a=link(item.title,url('lists.html',{list:item.id,dataset:item.dataset}));
+      const a=link('',url('lists.html',{list:item.id,dataset:item.dataset}));a.append(raw(el('span',item.title)));
       a.append(muted(labels[item.visibility]+' · '+(item.dataset==='demo'?'演示':'真实')+' · '+date(item)));
       if(item.id===listId)a.setAttribute('aria-current','page');
       side.append(a);
@@ -76,8 +77,8 @@
     function refresh(){
       area.replaceChildren();tools.replaceChildren();
       const enable=mode=>async()=>{
-        if(list.visibility!=='PRIVATE' && !confirm('将替换当前分享方式，旧链接将失效。继续？'))return;
-        if(mode==='PUBLIC' && !confirm('将向所有访客公开标题、导读、推荐语及题录。确认发布？'))return;
+        if(list.visibility!=='PRIVATE' && !confirm(Hub.t('将替换当前分享方式，旧链接将失效。继续？')))return;
+        if(mode==='PUBLIC' && !confirm(Hub.t('将向所有访客公开标题、导读、推荐语及题录。确认发布？')))return;
         const data=await api(path+'/share?visibility='+mode,'POST');
         list.visibility=mode;list.version++;refresh();
         if(data.token)invite(new URL('lists.html#share='+data.token,location.href).href,area);
@@ -89,7 +90,7 @@
         await api(path+'/share','DELETE');list.visibility='PRIVATE';list.version++;refresh();msg('已撤销分享。旧链接不能重新读取。');
       }));
       tools.append(button('编辑书单',()=>box.replaceWith(form(list))),button('删除书单',async()=>{
-        if(confirm('删除此书单并撤销分享？个人收藏不会变动。')){await api(path,'DELETE');location.replace(url('lists.html'))}
+        if(confirm(Hub.t('删除此书单并撤销分享？个人收藏不会变动。'))){await api(path,'DELETE');location.replace(url('lists.html'))}
       }));
       const current=document.querySelector('.hub-side [aria-current] .muted');
       if(current)current.textContent=labels[list.visibility]+' · '+date(list);
@@ -101,8 +102,8 @@
     const scope=(list.dataset==='demo'?'演示数据':'真实数据')+' · '+list.items.length+' 条 · 编选自 R'+list.catalogRevision+' · '+date(list);
     const box=panel(null);
     const cover=el('header',null,'list-cover');
-    cover.append(el('h2',list.title),el('p',scope));
-    box.append(cover,el('p',list.introduction,'hub-copy'));
+    cover.append(raw(el('h2',list.title)),el('p',scope));
+    box.append(cover,raw(el('p',list.introduction,'hub-copy')));
     if(mine)controls(list,box);
     const works=items(list),ops=row();
     if(works.length){
@@ -127,7 +128,7 @@
     for(const [i,work] of list.items.entries()){
       const entry=el('div',null,'hub-entry');
       entry.append(muted(String(i+1).padStart(2,'0')),paper(work,list.dataset,list.revision));
-      if(work.recommendation)entry.append(el('blockquote',work.recommendation));
+      if(work.recommendation)entry.append(raw(el('blockquote',work.recommendation)));
       box.append(entry);
     }
     return box;
@@ -152,8 +153,8 @@
       const all=await api('topics?dataset='+dataset,'GET',undefined,true);
       const tiles=el('div',null,'hub-tiles');
       for(const item of all){
-        const a=link(item.title,url('lists.html',{topic:item.id}),'list-preview');
-        a.append(muted(item.introduction.slice(0,100)),muted(item.followers+' 人关注 · '+date(item)));tiles.append(a);
+        const a=link('',url('lists.html',{topic:item.id}),'list-preview');a.append(raw(el('span',item.title)));
+        a.append(raw(muted(item.introduction.slice(0,100))),muted(item.followers+' 人关注 · '+date(item)));tiles.append(a);
       }
       grid.append(panel('公开专题 · '+(dataset==='demo'?'演示数据':'真实数据'),all.length?tiles:muted('这里还没有公开书单。可在检索页勾选成果，点击「建书单」编写导读。')));
     }

@@ -29,7 +29,8 @@
   }
   function allow(next){
     if(!selected.size || signature(next)===scope)return true;
-    if(!confirm('切换条件或目录版本会清空已选的 '+selected.size+' 条成果。继续切换？'))return false;
+    const warning='切换条件或目录版本会清空已选的 '+selected.size+' 条成果。继续切换？';
+    if(!confirm(window.uiText?.(warning)??warning))return false;
     clear();return true;
   }
   function sync(data,state){

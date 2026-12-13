@@ -88,7 +88,8 @@
       });
     }
     button.addEventListener('click', async () => {
-      if (saved && !window.confirm('取消收藏也会移除该条目的文件夹和标签，确认继续？')) return;
+      const warning='取消收藏也会移除该条目的文件夹和标签，确认继续？';
+      if (saved && !window.confirm(window.uiText?.(warning)??warning)) return;
       button.disabled = true;
       try {
         if (saved) await post('remove', {section:'favorites', key:work.id});

@@ -1,4 +1,4 @@
-import {node,button,controls,field,form,link,params,paging,disclosure} from './ui.js';
+import {uiText,literal,inline,node,button,controls,field,form,link,params,paging,disclosure} from './ui.js';
 
 export const muted = text => node('p',text,'desk-hint');
 export const date = value => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '未知';
@@ -21,7 +21,7 @@ export function block(title,...nodes) {
   return section;
 }
 export function download(name,content,type='application/json') {
-  const target=node('a'); target.download=name;
+  const target=node('a'); target.download=uiText(name);
   target.href=URL.createObjectURL(new Blob([content],{type}));
   target.click();
   setTimeout(()=>URL.revokeObjectURL(target.href),2000);
@@ -51,12 +51,12 @@ export async function mountSubscriptions(host,view) {
     return './?'+args;
   }
   const name=field('名称','name',{required:true,maxLength:100,value:(query.get('q')||query.get('author')||query.get('field')||
-    (query.has('citedWork')?'论文被引 · '+query.get('citedWork'):'')).slice(0,100)});
+    (query.has('citedWork')?uiText('论文被引')+' · '+query.get('citedWork'):'')).slice(0,100)});
   const kind=field('订阅类型','kind',{options:kinds,value:initial?'current':'q'});
   const term=field('内容','term',{maxLength:300,required:!initial});
   const mode=field('保存方式','mode',{options:{LATEST:'追踪最新版本',SNAPSHOT:'固定目录快照'}});
   const area=node('div',null,'query-criteria');
-  for (const [key,value] of query) area.append(node('span',(kinds[key]||key)+' · '+value));
+  for (const [key,value] of query) area.append(inline(node('span'),[kinds[key]||key,literal(value)]));
   const choose=()=>{
     const current=kind.querySelector('select').value==='current';
     term.hidden=current; term.querySelector('input').required=!current;area.hidden=!current;
@@ -78,16 +78,16 @@ export async function mountSubscriptions(host,view) {
   for (const row of data.items) {
     const run=async (action,name)=>{await send(view,'/api/me/subscriptions/'+row.id,{action,name});await refresh('已更新。');};
     const tools=controls(link(row.expired?'检索最新版':'再次检索',replay(row)),
-      action(view,'改名',()=>{const name=window.prompt('新名称',row.name);if (name?.trim()) return run('RENAME',name.trim());}),
+      action(view,'改名',()=>{const name=window.prompt(uiText('新名称'),row.name);if (name?.trim()) return run('RENAME',name.trim());}),
       action(view,row.mode==='SNAPSHOT'?'转为追踪':row.paused?'继续追踪':'暂停',()=>run(row.mode==='SNAPSHOT'?'LATEST':row.paused?'RESUME':'PAUSE')),
-      action(view,'删除',()=>{if (confirm('删除该方案？')) return run('DELETE');}));
+      action(view,'删除',()=>{if (confirm(uiText('删除该方案？'))) return run('DELETE');}));
     if (row.attempts) tools.append(action(view,'重新同步',async()=>{
       await send(view,'/api/me/subscriptions/'+row.id,{action:'RETRY'});
       const result=await send(view,'/api/me/inbox/sync');
       await refresh(result.failed?'部分订阅同步失败，请稍后重试。':'已同步。');
     }));
     const state=row.mode==='SNAPSHOT'?(row.expired?'快照过期':'固定快照'):(row.paused?'已暂停':'追踪中');
-    const entry=block(row.name,muted(state+' · R'+row.lastRevision+' · '+date(row.createdAt)),muted([...new URLSearchParams(row.queryString)].map(([key,value])=>(kinds[key]||key)+' '+value).join(' · ')),
+    const entry=block(row.name,muted(state+' · R'+row.lastRevision+' · '+date(row.createdAt)),inline(muted(),[...new URLSearchParams(row.queryString)].map(([key,value])=>inline(node('span'),[kinds[key]||key,literal(value)],' '))),
       ...(row.lastFailure?[muted(row.lastFailure+' · '+row.attempts+' 次')]:[]),tools);
     entry.querySelector('h3').translate=false;
     host.append(entry);
@@ -127,7 +127,7 @@ export async function mountInbox(host,view) {
       if (!item.readAt) actions.append(action(view,'标为已读',async()=>{await send(view,'/api/me/inbox/read?id='+item.id);await load();}));
       if (item.deliveryState==='FAILED') actions.append(action(view,'重试邮件',async()=>{await send(view,'/api/me/inbox/retry?id='+item.id);await load('已安排重试。');}));
       const delivery=(deliveries[item.deliveryState]||'')+(item.deliveryState==='FAILED'?' × '+item.attempts:'');
-      host.append(block(item.title,muted([item.readAt?'已读':'未读',categories[item.category],delivery,date(item.createdAt),...item.reasons].join(' · ')),actions));
+      host.append(block(item.title,inline(muted(),[item.readAt?'已读':'未读',categories[item.category],delivery,date(item.createdAt),...item.reasons.map(literal)]),actions));
     }
     if (data.total>data.size||page) host.append(paging(data,next=>{page=next;load().catch(error=>status.textContent=error.message);}));
   }

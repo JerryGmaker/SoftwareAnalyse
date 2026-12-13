@@ -1,4 +1,4 @@
-import {node, link, field, facts, form, disclosure, params, identifier as id, button, controls, paging} from './ui.js';
+import {uiText, inline, original, literal, node, link, field, facts, form, disclosure, params, identifier as id, button, controls, paging} from './ui.js';
 
 const symbols = {
   profile:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-3 3-4.5 8-4.5s8 1.5 8 4.5v2',
@@ -183,7 +183,9 @@ export async function mountOutcomes(host, {api,status,signal,user}) {
           status.textContent = '成果说明已保存。';
         },status));
       }
-      section.append(disclosure(work.title || work.workTitle || work.workId || work.id,record));
+      const details = disclosure(work.title || work.workTitle || work.workId || work.id,record);
+      original(details.querySelector('summary'));
+      section.append(details);
     }
     host.append(section);
   }
@@ -200,10 +202,10 @@ const filterTitles = {
 };
 const types = {PAPER:'论文', PATENT:'专利', PROJECT:'项目', AWARD:'获奖'};
 const dateLabel = value => new Date(value).toLocaleString('zh-CN', {hour12:false});
-const metadata = values => node('p', values.filter(Boolean).join(' · '), 'library-meta');
+const metadata = values => inline(node('p', null, 'library-meta'), values);
 function libraryTitle(text, href) {
   const heading = node('h3');
-  const title = link(text, href);
+  const title = text instanceof Node ? inline(link('', href), [text]) : original(link(text, href));
   title.className = 'library-title';
   heading.append(title);
   return heading;
@@ -215,14 +217,15 @@ function historyEntry(article, item) {
   for (const [key,value] of query) {
     if (!Object.hasOwn(filterTitles,key)) continue;
     const label = key === 'type' ? types[value] : value === 'true' ? '是' : value === 'false' ? '否' : value;
-    fields.push(filterTitles[key] + ' ' + label);
+    const valueNode = key === 'type' || value === 'true' || value === 'false' ? label : literal(label);
+    fields.push(inline(node('span'), [filterTitles[key], valueNode], ' '));
   }
   const url = './?' + query;
-  const heading = libraryTitle(query.get('q') || query.get('booleanQuery') || fields[0] || '组合检索', url);
+  const heading = libraryTitle(query.get('q') || query.get('booleanQuery') || fields[0]?.cloneNode(true) || node('span','组合检索'), url);
   article.append(heading, metadata([dateLabel(item.searchedAt), query.get('dataset') === 'demo' ? '演示数据' : '真实数据']));
   if (fields.length > 1) {
     const filters = node('p',null,'query-criteria');
-    for (const value of fields) filters.append(node('span',value));
+    for (const value of fields) filters.append(value);
     article.append(filters);
   }
   const replay = link('再次检索', url);
@@ -239,7 +242,7 @@ function workEntry(article, item) {
   }
   const heading = libraryTitle(item.title, workUrl(item));
   article.append(heading, metadata([types[item.type], item.simulated ? '演示数据' : '真实数据',
-    item.lifecycleState === 'RETRACTED' && '已撤回', item.venue, item.year, dateLabel(item.savedAt ?? item.readAt)]));
+    item.lifecycleState === 'RETRACTED' && '已撤回', item.venue && literal(item.venue), item.year, dateLabel(item.savedAt ?? item.readAt)]));
 }
 
 function progressMeter(value) {
@@ -315,7 +318,7 @@ export function mountLibrary(host, {request, section}) {
           : '自动记录浏览过的成果，可手动更新进度。';
         const bar = controls(node('span',help,'library-meta'));
         bar.append(action('清空' + libraryTitles[section], () => {
-          if (window.confirm('确认清空全部' + libraryTitles[section] + '？收藏不会受影响。'))
+          if (window.confirm(uiText('确认清空全部' + libraryTitles[section] + '？收藏不会受影响。')))
             return post('clear',{section},'已清空' + libraryTitles[section] + '。');
         }));
         body.append(bar);
@@ -338,7 +341,7 @@ export function mountLibrary(host, {request, section}) {
         else {
           workEntry(information,item);
           if (section === 'favorites') {
-            const labels = metadata([item.folder || '未分类', ...item.tags.split(',').filter(Boolean).map(t => '#' + t)]);
+            const labels = metadata([item.folder ? literal(item.folder) : '未分类', ...item.tags.split(',').filter(Boolean).map(t => literal('#' + t))]);
             labels.classList.add('library-labels');
             labels.prepend(deskIcon('folder'));
             information.append(labels);
@@ -351,7 +354,7 @@ export function mountLibrary(host, {request, section}) {
         const label = section === 'favorites' ? '取消收藏' : '删除记录';
         const remove = action(label, () => {
           const confirm = section === 'reading' ? '确认删除这条阅读记录和已保存的进度？' : '确认' + label + '？';
-          if (window.confirm(confirm)) return post('remove', {section, key:item.entryId || item.id}, '已' + label + '。');
+          if (window.confirm(uiText(confirm))) return post('remove', {section, key:item.entryId || item.id}, '已' + label + '。');
         });
         remove.classList.add('library-remove');
         remove.prepend(deskIcon('remove'));
@@ -395,11 +398,14 @@ export function mountLibrary(host, {request, section}) {
     select.setAttribute('aria-label', '按文件夹筛选');
     select.add(new Option('全部文件夹', ''));
     for (const row of result.folders) {
-      if (row.folder) folders.append(new Option(row.folder,row.folder));
-      select.add(new Option((row.folder || '未分类') + '（' + row.total + '）', 'f:' + row.folder));
+      if (row.folder) folders.append(original(new Option(row.folder,row.folder)));
+      const option = new Option((row.folder || '未分类') + '（' + row.total + '）', 'f:' + row.folder);
+      select.add(row.folder ? original(option) : option);
     }
-    if (folder != null && !result.folders.some(row => row.folder === folder))
-      select.add(new Option((folder || '未分类') + '（0）','f:' + folder));
+    if (folder != null && !result.folders.some(row => row.folder === folder)) {
+      const option = new Option((folder || '未分类') + '（0）','f:' + folder);
+      select.add(folder ? original(option) : option);
+    }
     select.value = folder == null ? '' : 'f:' + folder;
     const input = node('input');
     input.type = 'search';
@@ -427,7 +433,9 @@ export function mountLibrary(host, {request, section}) {
         field('新名称（与已有名称相同会合并，留空将全部移入未分类）', 'name', {value:folder, maxLength:80})
       ], '移动全部收藏', values => {
         const to = values.get('name').trim();
-        if (folder !== to && window.confirm('确认将该文件夹下的全部收藏移至“' + (to || '未分类') + '”？'))
+        if (folder !== to && window.confirm(document.documentElement.lang === 'en'
+          ? 'Move all saved works from this folder to “' + (to || uiText('未分类')) + '”?'
+          : '确认将该文件夹下的全部收藏移至“' + (to || '未分类') + '”？'))
           return post('folder',{from:folder, to}, '已更新文件夹。', () => { folder = to; page = 0; });
       }, status)));
     }

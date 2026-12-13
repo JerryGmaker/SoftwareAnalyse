@@ -28,7 +28,7 @@
       return control;
     }
     function close() {
-      if ((draft||val(note))&&!confirm('关闭后将放弃未保存的高亮和批注，确定关闭？')) return;
+      if ((draft||val(note))&&!confirm(Hub.t('关闭后将放弃未保存的高亮和批注，确定关闭？'))) return;
       dialog.close();
     }
     const exit=action('关闭',close);
@@ -125,21 +125,21 @@
       place(area,mark);paper.append(area);
       const line=el('li');
       const text=el('p',mark.note||'未添加文字');
-      text.translate=false;
+      if(mark.note)text.translate=false;
       const locate=action('定位 '+(i+1),()=>{
         paper.querySelectorAll('.located').forEach(node=>node.classList.remove('located'));
         area.classList.add('located');
         area.scrollIntoView({block:'center',inline:'nearest'});
       });
       const remove=action('删除高亮',()=>{
-        if (busy||!confirm('删除这条私人高亮及批注？'))return;
+        if (busy||!confirm(Hub.t('删除这条私人高亮及批注？')))return;
         read(current,'DELETE',mark.id);
       });
       line.append(text,row(locate,remove));notes.append(line);
     }
     function go(n) {
       if(!Number.isInteger(n)||n<1||n>pages){status.textContent='页码范围为 1 至 '+pages+'。';return;}
-      if ((draft||val(note))&&!confirm('翻页将放弃未保存的内容，确定继续？')){page.value=current;return;}
+      if ((draft||val(note))&&!confirm(Hub.t('翻页将放弃未保存的内容，确定继续？'))){page.value=current;return;}
       clear();read(n);
     }
     async function read(n,method='GET',data) {
@@ -210,7 +210,7 @@
         const doc=file.input.files[0];
         if(!doc || doc.size>5242880 || !doc.name.toLowerCase().endsWith('.pdf') || !val(note))
           throw Error('请选择 5 MiB 以内的 PDF，并填写授权说明。');
-        if(team && !confirm('确认有权让当前及后续组员下载此 PDF？'))return;
+        if(team && !confirm(Hub.t('确认有权让当前及后续组员下载此 PDF？')))return;
         const response=await fetch('/api/'+path,{method:'POST',credentials:'omit',redirect:'error',
           headers:{Authorization:'Bearer '+token(),'Content-Type':'application/pdf','X-File-Name':encodeURIComponent(doc.name),
             'X-Permission':encodeURIComponent(val(note))},body:doc});
@@ -224,10 +224,10 @@
           const response=await fetch('/api/'+path,{cache:'no-store',redirect:'error',credentials:'omit',headers:{Authorization:'Bearer '+token()}});
           if(!response.ok)throw Error('文件已失效或当前无权读取。');
           PaperTools.save(await response.blob(),item.fileName);
-        }),muted(item.fileName+' · '+item.permissionNote));
+        }),Hub.raw(muted(item.fileName+' · '+item.permissionNote)));
         actions.append(button('阅读与高亮',opener=>pdfReader(path,item,opener)));
         if(item.mine) actions.append(button('使版本失效',async()=>{
-          if(!confirm('使此版本失效并清除文件内容？'))return;
+          if(!confirm(Hub.t('使此版本失效并清除文件内容？')))return;
           await api(path,'DELETE');await load();
         }));
         inner.append(actions);

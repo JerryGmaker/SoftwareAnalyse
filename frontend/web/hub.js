@@ -13,6 +13,9 @@
     if(cls) node.className=cls;
     return node;
   };
+  const t=text=>window.uiText?.(text)??text;
+  // Keep authored text intact even if it is identical to a translated menu label.
+  const raw=node=>{node.setAttribute('translate','no');return node};
   const row=(...nodes)=>{const box=el('div',null,'hub-row');box.append(...nodes);return box};
   const muted=text=>el('p',text,'muted');
   function panel(title,...nodes){
@@ -73,7 +76,7 @@
     const entry=el('div',null,'hub-paper');
     const href=url('./',{dataset:source,work:work.id,...(at!=null?{revision:at}:{})});
     const names=(work.contributors||[]).map(a=>a.name).join('、');
-    entry.append(link(work.title,href),muted([names,work.venue,work.year,work.doi].filter(Boolean).join(' · ')));
+    entry.append(raw(link(work.title,href)),raw(muted([names,work.venue,work.year,work.doi].filter(Boolean).join(' · '))));
     if(work.lifecycleState==='RETRACTED')entry.prepend(el('span','已撤稿，请谨慎引用','venue-label'));
     return entry;
   }
@@ -90,7 +93,7 @@
   nav();
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
   window.addEventListener('pagehide',()=>{root.replaceChildren();notice.replaceChildren()});
-  window.Hub={api,el,row,muted,panel,link,url,msg,button,primary,field,val,choose,paper,token,query,root,ids,revision,dataset,selected,nav,
+  window.Hub={api,el,t,raw,row,muted,panel,link,url,msg,button,primary,field,val,choose,paper,token,query,root,ids,revision,dataset,selected,nav,
     start:async run=>{
       try{await run()}catch(e){
         const tabs=root.querySelector('.hub-tabs');

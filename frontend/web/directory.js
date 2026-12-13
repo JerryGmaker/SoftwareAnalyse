@@ -149,6 +149,7 @@ function directoryCard(row, scope, people) {
   const identity = node('div',null,'entry-identity');
   const details = node('div');
   const name = node('h3',row.name);
+  name.translate = false;
   const label = [row.id,people ? row.claimed && '已认领' : orgLabels[row.state],row.country].filter(Boolean).join(' · ');
   details.append(name,node('p',label));
   identity.append(avatar,details);
@@ -159,7 +160,13 @@ function directoryCard(row, scope, people) {
     org.prepend(icon('institutions'));
     meta.append(org);
     if (row.researchFields?.length) meta.append(node('p',row.researchFields.join('、'),'entry-fields'));
-    if (row.exampleWork) meta.append(node('p','署名成果 · '+row.exampleWork,'entry-fields'));
+    if (row.exampleWork) {
+      const credit = node('p',null,'entry-fields');
+      const paper = node('bdi',row.exampleWork);
+      paper.translate = false;
+      credit.append(node('span','署名成果'),' · ',paper);
+      meta.append(credit);
+    }
   } else if (row.englishName || row.rorId) meta.append(node('p',row.englishName || 'ROR ' + row.rorId,'entry-affiliation'));
   card.append(meta);
   const primary = link(people ? '查看学者门户' : '查看机构资料',href({...scope,view:people ? 'scholar' : 'institution',id:row.id}));
@@ -218,6 +225,7 @@ function profile(person, items, more) {
   const heading = node('h2',body.dataset.view === 'scholar' ? '学者资料' : '机构资料');
   heading.prepend(icon(body.dataset.view === 'scholar' ? 'scholars' : 'institutions'));
   info.append(heading,names,more);
+  title.translate = false;
   title.textContent = person.name;
   document.title = person.name + ' · 学术成果平台';
   hint.textContent = '';
@@ -273,7 +281,9 @@ async function scholar(state, api, signal) {
   if (result.works.items.length) {
     for (const item of result.works.items) {
       const row = node('article');
-      row.append(link(item.title,detailUrl(item,scope)),node('p',[labels[item.type],item.venue,item.dateValue || item.year].filter(Boolean).join(' · ')));
+      const paper = link(item.title,detailUrl(item,scope));
+      paper.translate = false;
+      row.append(paper,node('p',[labels[item.type],item.venue,item.dateValue || item.year].filter(Boolean).join(' · ')));
       area.append(row);
     }
     if (result.works.total > result.works.size) area.append(paging(result.works,next => go({...fixed,page:next})));
@@ -294,7 +304,7 @@ async function scholar(state, api, signal) {
     const domains = await api(suffix + '/fields?' + params({revision:fixed.revision}));
     if (!signal.aborted && domains.fields.length) intro.insertBefore(facts([['登记研究领域',domains.fields],['登记来源',domains.sourceName]]),actions);
   } catch (error) {
-    if (!signal.aborted) intro.append(node('p','研究领域资料暂时无法读取。' + error.message,'directory-note'));
+    if (!signal.aborted) intro.append(node('p','研究领域资料暂时无法读取。','directory-note'),node('p',error.message,'directory-note'));
   }
 }
 async function org(state, api, signal) {
@@ -325,7 +335,7 @@ async function org(state, api, signal) {
       body.append(grid);
     }
   } catch (error) {
-    if (!signal.aborted) intro.append(node('p','暂时无法读取当前学者。' + error.message,'directory-note'));
+    if (!signal.aborted) intro.append(node('p','暂时无法读取当前学者。','directory-note'),node('p',error.message,'directory-note'));
   }
 }
 function resolve(state, api, signal) {
@@ -342,7 +352,9 @@ function resolve(state, api, signal) {
       showContext(data.dataset,data.revision);
       const links = controls(outbound('在出版方网站打开',data.publisherUrl));
       if (data.local) links.prepend(link('查看库内详情',detailUrl(data.local,data)));
-      result.replaceChildren(node('h2',data.local?.title || '当前目录没有收录该 DOI。'),node('p','DOI ' + data.doi),links);
+      const heading = node('h2',data.local?.title || '当前目录没有收录该 DOI。');
+      if (data.local?.title) heading.translate = false;
+      result.replaceChildren(heading,node('p','DOI ' + data.doi),links);
     } catch (error) {
       if (signal.aborted) return;
       result.replaceChildren();
@@ -373,6 +385,7 @@ async function render() {
   }));
   syncNavigation(state.dataset);
   body.dataset.view = state.view;
+  title.removeAttribute('translate');
   title.textContent = modes[section];
   hint.textContent = descriptions[section];
   context.replaceChildren();

@@ -76,6 +76,40 @@ class CatalogRetentionIntegrationTest {
         assertThrows(IllegalArgumentException.class,()->new CatalogReleaseService(db,0));assertThrows(IllegalArgumentException.class,()->new CatalogReleaseService(db,Long.MAX_VALUE));
         expired(()->releases.resolve(-1L));expired(()->releases.resolve(latest()+1));
     }
+    @Test void cachedRequestsKeepExactPreferenceDatasetAndRetentionBoundaries() throws Exception {
+        long old=publish(paper("hot","缓存题名",1000));
+        String doi="10.55556/"+scope+"-hot";
+        var filters=new org.springframework.util.LinkedMultiValueMap<String,String>();
+        filters.set("dataset","demo"); filters.set("q",doi);
+        filters.set("revision",Long.toString(old));
+        var first=catalog.requestPage(filters,false,false);
+        assertNull(first.hit());
+        catalog.search(first.query());
+        assertNotNull(catalog.requestPage(filters,false,false).hit());
+        assertNull(catalog.requestPage(filters,true,false).hit(),"An ordinary hit cannot preempt exact lookup");
+        String path="/api/works?dataset=demo&preferExact=true&q="+url(doi);
+        var response=request("GET",path+"&revision="+old,null,null);
+        assertEquals(200,response.statusCode(),response.body());
+        var exact=catalog.requestPage(filters,true,false).hit();
+        assertEquals(true,exact.get("exactLookup"));
+        assertEquals(id("hot"),json.valueToTree(exact).at("/items/0/id").asText());
+        assertNull(catalog.requestPage(filters,true,true).hit(),"Quick search must make its own count decision");
+        filters.set("dataset","real");
+        assertNull(catalog.requestPage(filters,true,false).hit());
+        filters.set("dataset","demo");
+        long current=publish(paper("hot","新版题名",2000));
+        assertTrue(current>old);
+        assertNotNull(catalog.requestPage(filters,true,false).hit());
+        filters.remove("revision");
+        var latest=catalog.requestPage(filters,true,false);
+        assertEquals(current,latest.query().revision());
+        assertNull(latest.hit());
+        expireThrough(old);
+        expiredEndpoint(path,old);
+        expiredEndpoint(path+"&quick=true",old);
+        assertEquals(200,request("GET",path,null,null).statusCode());
+    }
+
     @Test void expiryRejectsWarmCachesAndEveryPublicVersionEntry() throws Exception {
         long old=publish(paper("changed","旧版结果",1000));String work=id("changed");var q=query(old);
         assertEquals(1L,catalog.search(q).get("total"));catalog.stats(q);graph.network(q);graph.path("S1","S2",q);graph.evidence("S1","S2",q);

@@ -5,6 +5,30 @@ export function node(tag, text, className) {
   return element;
 }
 
+// Keep values supplied by people and data sources out of the interface dictionary.
+export function original(element) {
+  element.translate = false;
+  return element;
+}
+
+export function literal(value) {
+  return original(node('span', value));
+}
+
+// Separate data and labels so that changing language never changes a title, name or saved query.
+export function inline(element, parts, separator = ' · ') {
+  const values = parts.filter(value => value !== null && value !== undefined && value !== false && value !== '');
+  values.forEach((value, index) => {
+    if (index) element.append(separator);
+    element.append(value);
+  });
+  return element;
+}
+
+export function uiText(source) {
+  return window.uiText?.(source) ?? source;
+}
+
 export function button(text, run) {
   const element = node('button', text, 'secondary-button');
   element.type = 'button';

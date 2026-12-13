@@ -1,6 +1,6 @@
 # 学术成果检索与分享平台
 
-[交接单逐项复核](docs/handoff-audit.md) · [研究工作台与演示步骤](docs/research-delivery.md) · 智能解析、跨页选文、专题分享、论文研读、课题组、科研关联、订阅和权限。
+[交接单逐项复核](docs/handoff-audit.md) · [研究工作台与演示步骤](docs/research-delivery.md) · [检索性能与英文界面复测](docs/performance-and-english.md)
 
 [网页版改进与验收说明](docs/web-delivery.md) · 检索与筛选、个人文献库、引用导出、下载热榜和搜索热词。
 

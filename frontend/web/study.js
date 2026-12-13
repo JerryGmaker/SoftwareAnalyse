@@ -1,11 +1,26 @@
 (() => {
   'use strict';
   const {root,dataset,panel,muted,el,field,row,button,primary,query,api,nav,choose,val,link,msg,url,paper}=Hub;
+  const {raw,t:ui}=Hub;
+  // Only regenerate suggested values. A user's edits and saved reports are immutable on a language switch.
+  const suggestions=new WeakMap();
+  function suggest(field,render){
+    const input=field.input;
+    input.value=render();
+    suggestions.set(input,{render,value:input.value});
+    input.addEventListener('input',()=>suggestions.delete(input),{once:true});
+  }
+  window.addEventListener('academic-languagechange',()=>{
+    for(const input of root.querySelectorAll('input,textarea')){
+      const item=suggestions.get(input);
+      if(item&&input.value===item.value)input.value=item.value=item.render();
+    }
+  });
   const fields={question:'研究问题',contribution:'贡献',method:'方法',dataset:'数据集',sample:'样本',conditions:'实验条件',baseline:'基线',openSource:'开源状态',metrics:'指标与结果',limitations:'局限'};
   const states={QUEUED:'待处理',RUNNING:'正在研读',REVIEW:'待核对',PAUSED:'暂停',FAILED:'未完成',CANCELLED:'已取消',DONE:'已完成'};
   const path='me/studies';
   const project=query.get('id');
-  const write=(name,text)=>PaperTools.save(new Blob([text],{type:'text/markdown;charset=utf-8'}),name+'.md');
+  const write=(name,text)=>PaperTools.save(new Blob([text],{type:'text/markdown;charset=utf-8'}),ui(name)+'.md');
   const when=t=>new Date(t).toLocaleDateString('zh-CN');
   function tick(label,initial=false){
     const wrap=el('label',null,'hub-row');
@@ -18,6 +33,8 @@
     const scope=field('方向或主题，例如「软件缺陷预测」','','text',500);
     const research=field('研究问题','','text',500);
     const rules=field('问题拆分与纳排条件','按方法、数据来源和指标比较。排除与主题无关或不可核对的记录。','area',1400);
+    const initialRules=rules.input.value;
+    suggest(rules,()=>ui(initialRules));
     const from=field('起始年','','number'),to=field('结束年','','number');
     const outside=tick('另向 OpenAlex 和 arXiv 发送主题词，使用服务器检索额度。');
     const results=el('div',null,'hub-stack');
@@ -111,8 +128,9 @@
       box.append(primary('进入纳排核对',()=>{
         const selection=choices.filter(s=>s.chosen.input.checked).map(s=>s.id);
         if(!selection.length||selection.length>20)throw Error('请选择 1 至 20 篇论文。');
+        const userRules=val(rules),defaultRules=suggestions.has(rules.input);
         const context={revision:data.revision,ids:choices.map(s=>s.id),selection,question:val(research)||term,
-          plan:[term,(a||'不限')+' 至 '+(b||'不限'),trace,val(rules)].join('\n')};
+          renderPlan:()=>[term,ui((a||'不限')+' 至 '+(b||'不限')),ui(trace),defaultRules?ui(initialRules):userRules].join('\n')};
         host.replaceChildren();
         return plan(config,host,context);
       }));
@@ -128,7 +146,10 @@
     const all=await api('works/selection','POST',{dataset,revision,workIds:ids},true);
     if(all.length!==ids.length)throw Error('选集已变更，请核对后重新选择。');
     const question=field('研究问题',context?.question||query.get('q')||'这些论文采用了哪些方法？结论是否一致？','text',500);
-    const plan=field('问题拆分、研究时间、来源与纳排条件',context?.plan||'对比研究方法、实验指标、局限和结论。仅检查所选目录中的公开摘要。','area',3000);
+    const plan=field('问题拆分、研究时间、来源与纳排条件','对比研究方法、实验指标、局限和结论。仅检查所选目录中的公开摘要。','area',3000);
+    const initialQuestion=question.input.value,initialPlan=plan.input.value;
+    if(!context?.question&&!query.get('q'))suggest(question,()=>ui(initialQuestion));
+    suggest(plan,context?.renderPlan||(()=>ui(initialPlan)));
     const mode=choose('处理方式',config.modelAvailable?{extract:'本地摘要摘录', 'translate-zh':'模型辅助 · 译为中文','translate-en':'模型辅助 · 译为英文'}:{extract:'本地摘要摘录'});
     const consent=tick('同意将研究问题和所选公开摘要发送至配置的模型服务，可能产生费用。');
     consent.hidden=true;
@@ -140,6 +161,7 @@
       const use=tick('纳入',work.type==='PAPER'&&(context?context.selection.includes(work.id):choices.length<20));
       use.input.disabled=work.type!=='PAPER';
       const why=field('排除理由',work.type==='PAPER'?'':'非论文记录','text',300);
+      if(work.type!=='PAPER')suggest(why,()=>ui('非论文记录'));
       why.hidden=use.input.checked;
       use.input.onchange=()=>{why.hidden=use.input.checked};
       choices.push({work,use,why});
@@ -173,15 +195,16 @@
       box.append(row(PaperTools.cite(meta),muted(missing.length?'请核对缺失字段 · '+missing.map(k=>label[k]).join('、'):'引用仍需核对卷期、页码和作者顺序。')));
     }
     const original=el('details');
-    original.append(el('summary',work.truncated?'查看摘要前 8,000 字':'查看作者摘要'),el('blockquote',work.abstractText||'未收录摘要'));
+    original.append(el('summary',work.truncated?'查看摘要前 8,000 字':'查看作者摘要'),work.abstractText?raw(el('blockquote',work.abstractText)):el('blockquote','未收录摘要'));
     box.append(original);
     if(work.directions?.length)box.append(muted('研究方向 · '+work.directions.join('、')));
     if(work.keywords?.length)box.append(muted('来源关键词 · '+work.keywords.join('、')));
     const matched=el('blockquote',work.quote || '摘要没有提供足够依据，无法判断。');
+    if(work.quote)raw(matched);
     box.append(el('h3',work.mode==='extract'?'与问题相关的摘要原句':'回答与证据'),matched);
     if(work.quote)box.append(muted('摘要第 '+(work.abstractText.indexOf(work.quote)+1)+' 字起 · 仅供核对，不代表全文结论。'));
     for(const [k,title] of Object.entries({answer:'问题回答',glossary:'术语解释',translation:'译文',summary:'摘要概述'})){
-      if(work[k])box.append(el('h3',title+(work.mode==='extract'?' · 原文首句':' · 机器生成，需核实')),el('p',work[k],'hub-copy'));
+      if(work[k])box.append(el('h3',title+(work.mode==='extract'?' · 原文首句':' · 机器生成，需核实')),raw(el('p',work[k],'hub-copy')));
     }
     const correction=el('details');
     correction.append(el('summary','核对摘录与修订比较字段'));
@@ -191,7 +214,7 @@
       const edit=field(label,work.corrections?.[key]??work.fields[key],'area',1000);
       edit.input.placeholder='未知';
       map[key]=edit;group.append(edit);
-      if(work.fields[key])group.append(muted('作者原句 · 摘要第 '+(work.positions?.[key]||work.abstractText.indexOf(work.fields[key])+1)+' 字起'),el('blockquote',work.fields[key]));
+      if(work.fields[key])group.append(muted('作者原句 · 摘要第 '+(work.positions?.[key]||work.abstractText.indexOf(work.fields[key])+1)+' 字起'),raw(el('blockquote',work.fields[key])));
     }
     edits[work.id]=map;
     correction.append(group);
@@ -200,48 +223,50 @@
   }
   function review(d,edit){
     const source=d.evidence.map((item,i)=>'['+(i+1)+'] '+item.title+' · R'+item.revision+' · '+new URL(url('./',{dataset:d.dataset,work:item.id,revision:item.revision}),location.href).href);
-    const text=['# '+d.question,'## 研读范围',d.plan,'仅依据公开摘要，未读取论文全文。'];
+    const text=['# '+d.question,ui('## 研读范围'),d.plan,ui('仅依据公开摘要，未读取论文全文。')];
+    const count=n=>ui('（'+n+' 篇）');
     const timeline=new Map(),topics=new Map();
     const excerpt=s=>s.length>185?s.slice(0,185)+'…':s;
     for(const [i,item] of d.evidence.entries()){
-      const year=d.papers.find(p=>p.id===item.id)?.year||'缺年';
-      const line='['+(i+1)+'] '+excerpt(val(edit[item.id].method)||'方法不详')+' · '+excerpt(val(edit[item.id].metrics)||'未提供可核查结果');
+      const year=d.papers.find(p=>p.id===item.id)?.year||ui('缺年');
+      const line='['+(i+1)+'] '+excerpt(val(edit[item.id].method)||ui('方法不详'))+' · '+excerpt(val(edit[item.id].metrics)||ui('未提供可核查结果'));
       const subjects=item.directions?.length?item.directions:item.keywords;
-      for(const t of (subjects?.length?subjects:['方向未知']).slice(0,3)){
+      for(const t of (subjects?.length?subjects:[ui('方向未知')]).slice(0,3)){
         const topic=String(t).slice(0,50);
         topics.set(topic,[...(topics.get(topic)||[]),'['+(i+1)+'] '+year]);
       }
       timeline.set(year,[...(timeline.get(year)||[]),line]);
     }
-    text.push('## 主题与年份','仅统计已核对的选集，不能据此推断领域整体趋势。较长的字段仅展示节选。');
-    for(const [topic,refs] of topics)text.push('### '+topic+'（'+refs.length+' 篇）',refs.sort().join(' · '));
-    text.push('## 研究路线与年份分布');
-    for(const year of [...timeline.keys()].sort())text.push('### '+year+'（'+timeline.get(year).length+' 篇）',...timeline.get(year));
+    text.push(ui('## 主题与年份'),ui('仅统计已核对的选集，不能据此推断领域整体趋势。较长的字段仅展示节选。'));
+    for(const [topic,refs] of topics)text.push('### '+topic+count(refs.length),refs.sort().join(' · '));
+    text.push(ui('## 研究路线与年份分布'));
+    for(const year of [...timeline.keys()].sort())text.push('### '+year+count(timeline.get(year).length),...timeline.get(year));
     for(const [key,label] of Object.entries(fields)){
-      text.push('## '+label);
+      text.push('## '+ui(label));
       const groups=new Map();
       for(const [i,item] of d.evidence.entries()){
         const value=excerpt(val(edit[item.id][key]));
         if(value)groups.set(value,[...(groups.get(value)||[]),i+1]);
-        else text.push('['+(i+1)+'] 未提取到证据。');
+        else text.push('['+(i+1)+'] '+ui('未提取到证据。'));
       }
       for(const [line,refs] of groups)text.push(refs.map(i=>'['+i+']').join(' ')+' '+line);
     }
-    text.push('## 分歧与证据缺口','请对照数据集、指标定义与实验设置后再判断结论是否冲突。');
+    text.push(ui('## 分歧与证据缺口'),ui('请对照数据集、指标定义与实验设置后再判断结论是否冲突。'));
     const directions=[['提高、增加或改善',/提高|增加|提升|改善|increas|improv/i],['降低或下降',/降低|下降|减少|decreas|declin/i]];
     for(const [label,pattern] of directions){
       const refs=d.evidence.map((w,i)=>pattern.test(val(edit[w.id].metrics))?'['+(i+1)+']':'').filter(Boolean);
-      if(refs.length)text.push(refs.join(' ')+' 结果原句含「'+label+'」类表述，需人工核对方向。');
+      if(refs.length)text.push(refs.join(' ')+' '+ui('结果原句含「'+label+'」类表述，需人工核对方向。'));
     }
-    text.push('## 来源',...source);
+    text.push(ui('## 来源'),...source);
     return text.join('\n\n');
   }
 
   function output(d,edits){
-    const report=field('综述草稿',d.reportText||review(d,edits),'area',64000);
+    const report=field('综述草稿',d.reportText,'area',64000);
+    if(!d.reportText)suggest(report,()=>review(d,edits));
     report.input.rows=16;
     const regen=button('按修订字段重新生成',()=>{
-      if(confirm('将替换当前草稿，是否继续？'))report.input.value=review(d,edits);
+      if(confirm(ui('将替换当前草稿，是否继续？')))suggest(report,()=>review(d,edits));
     });
     const corrections=()=>Object.fromEntries(d.evidence.map(w=>[w.id,Object.fromEntries(
       Object.entries(edits[w.id]).map(([k,v])=>[k,val(v)]).filter(([k,v])=>v!==(w.fields[k]||'')))]));
@@ -311,25 +336,26 @@
       controls.append(primary('继续任务',()=>change('CONTINUE')));
       if(d.mode!=='extract')controls.append(button('改用本地摘录',()=>change('LOCAL')));
     }
-    if(!['DONE','CANCELLED'].includes(d.state))controls.append(button('取消任务',()=>{if(confirm('取消后保留已处理的证据，任务不能继续。'))return change('CANCEL')}));
+    if(!['DONE','CANCELLED'].includes(d.state))controls.append(button('取消任务',()=>{if(confirm(ui('取消后保留已处理的证据，任务不能继续。')))return change('CANCEL')}));
     controls.append(button('刷新进度',openProject),button('删除任务',async()=>{
-      if(!confirm('永久删除此任务的研读记录和报告？'))return;
+      if(!confirm(ui('永久删除此任务的研读记录和报告？')))return;
       stopped=true;
       await api(endpoint,'DELETE');
       location.replace(url('study.html'));
     }));
-    const info=panel(d.question,progress,el('p',d.plan,'hub-copy'),controls);
+    const info=panel(d.question,progress,raw(el('p',d.plan,'hub-copy')),controls);
+    raw(info.firstElementChild);
     if(d.snapshotWarning)info.append(el('p',d.snapshotWarning,'hub-alert'));
     if(d.lastError)info.append(el('p',d.lastError,'hub-alert'));
     if(actions.includes(d.state))info.append(muted('处理时请保持页面打开。若离开后进度停在「正在研读」，可暂停并继续。'));
     const list=el('details');
     list.append(el('summary','核对纳排记录 · 目录 R'+d.catalogRevision));
     for(const w of d.papers)list.append(paper(w,d.dataset,d.snapshotWarning?w.revision:d.catalogRevision));
-    for(const [id,reason] of Object.entries(d.excluded))list.append(muted('已排除 '+id+' · '+reason));
+    for(const [id,reason] of Object.entries(d.excluded))list.append(row(muted('已排除 '+id),raw(muted(reason))));
     info.append(list,button('下载纳排记录',()=>{
       const manifest={question:d.question,plan:d.plan,dataset:d.dataset,revision:d.catalogRevision,
         selected:d.selected,excluded:d.excluded,engine:d.engine,modelCalls:d.modelCalls};
-      PaperTools.save(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}),'研读选集.json');
+      PaperTools.save(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}),ui('研读选集.json'));
     }));
     const items=d.papers.filter(w=>!w.unavailable);
     if(items.length)info.append(row(muted('导出可用题录与参考文献'),PaperTools.exportBar(items)));
@@ -337,7 +363,7 @@
     host.replaceChildren(info,...d.evidence.map((work,n)=>evidence(d,work,n,edits)));
     if(['REVIEW','DONE'].includes(d.state))host.append(output(d,edits));
     const active=root.querySelector('[data-current]');
-    if(active)active.textContent=states[d.state]+' · '+d.question;
+    if(active)active.replaceChildren(el('span',states[d.state]),' · ',raw(el('span',d.question)));
   }
   Hub.start(async()=>{
     const config=await api(path);
@@ -345,7 +371,8 @@
     host=el('div',null,'hub-stack');
     side.append(link('新建研读',url('study.html'),'page-link'));
     for(const item of config.projects){
-      const a=link(states[item.state]+' · '+item.question,url('study.html',{dataset:item.dataset,id:item.id}));
+      const a=link('',url('study.html',{dataset:item.dataset,id:item.id}));
+      a.append(el('span',states[item.state]),' · ',raw(el('span',item.question)));
       if(item.id===project){a.dataset.current='1';a.setAttribute('aria-current','page')}
       side.append(a,muted(when(item.updatedAt)));
     }

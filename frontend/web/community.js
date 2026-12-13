@@ -1,11 +1,12 @@
 (() => {
   'use strict';
   const {root,query,url,api,link,button,primary,field,val,choose,row,panel,el,muted,ids,revision,token,paper,dataset,msg}=Hub;
+  const {raw,t:ui}=Hub;
   const access={READER:'只读',EDITOR:'编辑',OWNER:'组长'};
   const tag=text=>el('span',text,'result-type');
   const date=t=>new Date(t).toLocaleString('zh-CN');
   const reload=()=>location.reload();
-  const exportText=(text,title)=>PaperTools.save(new Blob([text],{type:'text/plain;charset=utf-8'}),title+'.md');
+  const exportText=(text,title)=>PaperTools.save(new Blob([text],{type:'text/plain;charset=utf-8'}),ui(title)+'.md');
   const permissions=()=>choose('权限',{READER:'只读',EDITOR:'编辑'});
   const route=(params={})=>url('community.html',{...(ids.length?{ids,revision}:{}),...params});
   async function groups(){
@@ -20,7 +21,8 @@
     })));
     for(const t of teams){
       const action=(caption,action)=>button(caption,async()=>{await api('teams/'+t.id,'POST',{action,version:t.version});reload()});
-      const content=panel(t.title,row(tag(t.discoverable?'公开介绍':'私密组')),muted(t.summary||'暂无简介'));
+      const content=panel(t.title,row(tag(t.discoverable?'公开介绍':'私密组')),t.summary?raw(muted(t.summary)):muted('暂无简介'));
+      raw(content.firstElementChild);
       if(t.state==='ACTIVE')content.append(row(tag(access[t.accessRole]),link('进入组库',route({team:t.id}),'page-link')));
       else if(t.state==='INVITED')content.append(row(action('接受邀请','ACCEPT'),action('拒绝','DECLINE')));
       else if(t.state==='PENDING')content.append(muted('加入申请待处理'));
@@ -50,7 +52,7 @@
     for(const m of t.members){
       const item=el('div',null,'hub-entry'), username=m.username;
       const state=m.state==='PENDING'?'申请中':m.state==='INVITED'?'已邀请':access[m.accessRole];
-      item.append(row(tag(state),el('strong',m.displayName)),muted('@'+username));
+      item.append(row(tag(state),raw(el('strong',m.displayName))),muted('@'+username));
       const research=t.research.find(entry=>entry.username===username);
       if(research)item.append(muted('已核验 '+research.count+' 项 · '+(research.fields.join('、')||'未分类')));
       if(owner && m.accessRole!=='OWNER'){
@@ -58,20 +60,21 @@
         if(m.state==='ACTIVE'){
           const level=m.accessRole==='READER'?'EDITOR':'READER';
           opts.append(button('设为'+access[level],()=>change('ROLE',{username,access:level})),
-            button('转让',()=>confirm('确认向 '+username+' 转让组长？')&&change('TRANSFER',{username})));
+            button('转让',()=>confirm(ui('确认向 '+username+' 转让组长？'))&&change('TRANSFER',{username})));
         }else if(m.state==='PENDING')opts.append(button('批准加入',()=>change('APPROVE',{username})));
-        opts.append(button('移除',()=>confirm('移除 '+username+' 的组内权限？')&&change('REMOVE',{username})));
+        opts.append(button('移除',()=>confirm(ui('移除 '+username+' 的组内权限？'))&&change('REMOVE',{username})));
         item.append(opts);
       }
       members.append(item);
     }
-    const intro=panel(t.title,row(tag(access[t.role]),muted('协作版本 '+t.version+' · '+(t.dataset==='demo'?'演示数据':'真实数据'))),muted(t.summary));
+    const intro=panel(t.title,row(tag(access[t.role]),muted('协作版本 '+t.version+' · '+(t.dataset==='demo'?'演示数据':'真实数据'))),raw(muted(t.summary)));
+    raw(intro.firstElementChild);
     intro.append(muted('本组已核验成果 '+t.confirmedTotal+' 项。按当前成员公开确认的有效成果去重，研究方向取自成果学科。'));
     if(owner)members.append(button('解散课题组',async()=>{
-      if(prompt('将删除该组的共享资料。输入完整组名确认解散。')!==t.title)return;
+      if(prompt(ui('将删除该组的共享资料。输入完整组名确认解散。'))!==t.title)return;
       await api(path+'?version='+t.version,'DELETE');location.replace(url('community.html'));
     }));
-    else members.append(button('退出课题组',()=>confirm('退出后将失去组库、附件与笔记的访问权。确认退出？')&&change('LEAVE',{},true)));
+    else members.append(button('退出课题组',()=>confirm(ui('退出后将失去组库、附件与笔记的访问权。确认退出？'))&&change('LEAVE',{},true)));
     grid.append(members,stack);stack.append(intro);
     root.append(grid);
     if(writable && ids.length){
@@ -91,9 +94,9 @@
     for(const w of t.items){
       const item=el('div',null,'hub-entry');
       item.append(paper(w,t.dataset));
-      if(w.section)item.prepend(row(tag(w.section)));
+      if(w.section)item.prepend(row(raw(tag(w.section))));
       if(w.id){
-        for(const entry of entries.filter(e=>e.workId===w.id&&e.entryKind==='NOTE'))item.append(el('blockquote',entry.actor+' · '+entry.content));
+        for(const entry of entries.filter(e=>e.workId===w.id&&e.entryKind==='NOTE'))item.append(raw(el('blockquote',entry.actor+' · '+entry.content)));
         if(writable){
           const note=field('组内批注','','area',5000);
           const privateNotes=el('div',null,'hub-stack');
@@ -107,7 +110,7 @@
               const preview=field('待分享副本 · '+date(n.updatedAt),text,'area',5000);
               privateNotes.append(preview,button('确认发布这一条副本',()=>{
                 if(val(preview).length>5000)throw Error('请先精简至 5,000 字以内。');
-                if(confirm('将编辑后的这条笔记复制到「'+t.title+'」？私人笔记后续修改或删除不会更改组内副本。'))
+                if(confirm(ui('将编辑后的这条笔记复制到「'+t.title+'」？私人笔记后续修改或删除不会更改组内副本。')))
                   return change('NOTE',{workId:w.id,content:val(preview)});
               }));
             }
@@ -125,25 +128,35 @@
       if(papers.length){
         const target=choose('文献',Object.fromEntries(papers.map(w=>[w.id,w.title])));
         const person=choose('负责人',assignees),due=field('截止日期','','date'),what=field('阅读任务','','text',500);
+        raw(target.input);raw(person.input);
         tasks.append(target,row(person,due),what,primary('分配任务',()=>change('TASK',{workId:val(target),username:val(person),due:val(due),content:val(what)})));
       }
       const entry=field('会议内容','','area',5000);
       tasks.append(entry,row(button('保存议程',()=>change('AGENDA',{content:val(entry)})),button('记录纪要',()=>change('MEETING',{content:val(entry)}))));
     }
     const kinds={TASK:'阅读任务',AGENDA:'议程',MEETING:'纪要',CHANGE:'组库变更',NOTE:'批注'};
-    function line(e){
+    function line(e,exporting=false){
       const title=papers.find(w=>w.id===e.workId)?.title;
-      return [kinds[e.entryKind],title,e.content,e.assignee,e.dueDate,e.entryKind==='TASK'?(e.completed?'已完成':'待完成'):null].filter(Boolean).join(' · ');
+      const parts=[kinds[e.entryKind],title,e.content,e.assignee,e.dueDate,e.entryKind==='TASK'?(e.completed?'已完成':'待完成'):null];
+      const line=exporting?[]:el('p',null,'hub-copy');
+      parts.forEach((value,i)=>{
+        if(!value)return;
+        const localize=i===0||i===5||i===2&&e.entryKind==='CHANGE';
+        if(exporting){line.push(localize?ui(value):value);return;}
+        if(line.childNodes.length)line.append(' · ');
+        line.append(localize?el('span',value):raw(el('span',value)));
+      });
+      return exporting?line.join(' · '):line;
     }
     if(entries.length)tasks.append(button('生成组会议程与阅读清单',async()=>{
       const current=await api(path);
-      const lines=current.entries.filter(e=>e.entryKind!=='NOTE').map(e=>'- '+line(e));
-      exportText(['# '+t.title,'## 议程与任务',...lines,'## 阅读清单',...current.items.filter(w=>w.id).map(w=>'- '+w.title)].join('\n'), '组会清单');
+      const lines=current.entries.filter(e=>e.entryKind!=='NOTE').map(e=>'- '+line(e,true));
+      exportText(['# '+t.title,ui('## 议程与任务'),...lines,ui('## 阅读清单'),...current.items.filter(w=>w.id).map(w=>'- '+w.title)].join('\n'), '组会清单');
     }));
     const me=await api('auth/me');
     for(const e of entries.filter(e=>e.entryKind!=='NOTE')){
       const item=el('div',null,'hub-entry');
-      item.append(muted(date(e.createdAt)+' · '+e.actor),el('p',line(e),'hub-copy'));
+      item.append(muted(date(e.createdAt)+' · '+e.actor),line(e));
       if(e.entryKind==='TASK' && e.assignee===me.username && !e.completed)item.append(button('标记完成',()=>change('DONE',{entryId:e.id})));
       tasks.append(item);
     }
@@ -172,10 +185,10 @@
       }
       if(p.state!=='LIVE'){entry.append(muted('该内容已删除或隐藏'));continue}
       const parent=list.find(a=>a.id===p.parentId);
-      const title=row(tag(p.parentId?'回复':'主题'),el('h3',p.topic));
+      const title=row(tag(p.parentId?'回复':'主题'),raw(el('h3',p.topic)));
       if(p.parentId)title.append(link('查看上文',route({forum:1,postId:p.parentId}),'page-link'));
       if(parent?.answerId===p.id)title.append(tag('已采纳'));
-      entry.append(title,muted(p.author+' · '+date(p.editedAt)+(p.editedAt!==p.createdAt?' · 已编辑':'')),el('p',p.body,'hub-copy'));
+      entry.append(title,muted(p.author+' · '+date(p.editedAt)+(p.editedAt!==p.createdAt?' · 已编辑':'')),raw(el('p',p.body,'hub-copy')));
       if(p.workId)entry.append(link('查看讨论的成果',url('./',{work:p.workId})));
       if(!token())continue;
       const act=async(action,text)=>{await api('forum/posts/'+p.id,'POST',{action,text});reload()};
@@ -187,9 +200,9 @@
       const tools=row(button((p.voted?'取消推荐':'推荐')+' · '+p.votes,()=>act('VOTE')),edit('回复','',async body=>{
         await api('forum','POST',{topic:p.topic,parent:p.id,dataset,body});reload();
       }));
-      if(p.mine)tools.append(edit('编辑',p.body,text=>act('EDIT',text)),button('删除',()=>confirm('删除这条内容？')&&act('DELETE')));
+      if(p.mine)tools.append(edit('编辑',p.body,text=>act('EDIT',text)),button('删除',()=>confirm(ui('删除这条内容？'))&&act('DELETE')));
       else {
-        tools.append(edit('举报','',text=>act('REPORT',text)),button('屏蔽',()=>confirm('屏蔽此人并隐藏双方讨论？')&&act('BLOCK')));
+        tools.append(edit('举报','',text=>act('REPORT',text)),button('屏蔽',()=>confirm(ui('屏蔽此人并隐藏双方讨论？'))&&act('BLOCK')));
         if(parent?.mine)tools.append(button('采纳',()=>act('ACCEPT')));
       }
       entry.append(tools);
@@ -204,7 +217,7 @@
     const act=async(id,action,note)=>{await api('forum/cases/'+id,'POST',{action,text:val(note)});reload()};
     for(const c of mine.cases){
       const item=row(tag(status[c.state]),muted(date(c.filedAt)+' · '+(c.perspective==='AUTHOR'?'我的内容':'我的举报')));
-      item.append(muted(c.topic||'讨论已隐藏或删除'));
+      item.append(c.topic?raw(muted(c.topic)):muted('讨论已隐藏或删除'));
       if(c.perspective==='AUTHOR' && ['HIDE','RESTRICT'].includes(c.state)){
         const note=field('申诉依据','','text',1000);
         item.append(note,button('提交申诉',()=>act(c.id,'APPEAL',note)));
@@ -213,7 +226,7 @@
     }
     const blocked=panel('已屏蔽的用户');
     if(!mine.blocked.length)blocked.append(muted('暂无屏蔽。'));
-    for(const u of mine.blocked)blocked.append(row(muted(u.displayName),button('取消屏蔽',async()=>{await api('forum/blocks/'+u.targetId,'DELETE');reload()})));
+    for(const u of mine.blocked)blocked.append(row(raw(muted(u.displayName)),button('取消屏蔽',async()=>{await api('forum/blocks/'+u.targetId,'DELETE');reload()})));
     root.append(box,blocked);
     if(mine.moderator){
       const queue=await api('forum/moderation');
@@ -224,7 +237,7 @@
         const opts=row();
         for(const action of c.state==='OPEN'?['DISMISS','HIDE','RESTRICT']:['RESTORE','UPHELD'])
           opts.append(button(status[action],()=>act(c.id,action,basis)));
-        review.append(el('blockquote',c.evidence),muted('举报理由 · '+c.reason),muted(c.appeal),basis,opts);
+        review.append(raw(el('blockquote',c.evidence)),row(muted('举报理由'),raw(muted(c.reason))),raw(muted(c.appeal)),basis,opts);
       }
       review.append(el('h3','处理日志'));
       for(const r of queue.audit)review.append(muted([date(r.happenedAt),status[r.decision],r.basis,r.actorId].join(' · ')));
@@ -235,7 +248,7 @@
     const all=await api('topics?dataset='+dataset,'GET',undefined,true);
     const latest=await api('works?'+new URLSearchParams({dataset,sort:'year',type:'PAPER',size:10}),'GET',undefined,true);
     const links=panel('热门专题',row(link('全部专题',url('lists.html'),'page-link'),link('下载榜与研究热词',url('./')+'#trends','page-link')));
-    for(const t of all.slice(0,8))links.append(link(t.title,url('lists.html',{topic:t.id}),'list-preview'));
+    for(const t of all.slice(0,8))links.append(raw(link(t.title,url('lists.html',{topic:t.id}),'list-preview')));
     if(!all.length)links.append(muted('还没有公开专题。'));
     const grid=el('div',null,'hub-tiles');
     const recent=panel('关注动态',link(token()?'查看全部消息':'登录查看关注动态',url('account.html')+'#inbox','page-link'));
@@ -246,7 +259,7 @@
     try{
       const data=await api('trends?dataset='+dataset+'&days=7','GET',undefined,true);
       for(const item of [...data.keywords.slice(0,6),...data.downloads.slice(0,5)]){
-        trends.append(row(link(item.term||item.title,url('./',item.term?{q:item.term}:{work:item.id})),muted(item.requests+' 次')));
+        trends.append(row(raw(link(item.term||item.title,url('./',item.term?{q:item.term}:{work:item.id}))),muted(item.requests+' 次')));
       }
       if(!data.keywords.length&&!data.downloads.length)trends.append(muted('当前暂无达到展示条件的记录。'));
     }catch{trends.append(muted('暂时无法读取榜单。'))}
@@ -258,7 +271,7 @@
           if(target.origin!==location.origin||!target.pathname.startsWith(new URL('./',location.href).pathname))continue;
           const section=el('div',null,'hub-entry');
           section.append(link(item.title,target.href),muted(date(item.createdAt)));
-          if(item.reasons?.length)section.append(muted(item.reasons.join('、')));
+          if(item.reasons?.length)section.append(raw(muted(item.reasons.join('、'))));
           recent.append(section);
         }
         if(!data.items.length)recent.append(muted('本库还没有可见的关注动态。'));

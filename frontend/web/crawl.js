@@ -1,5 +1,5 @@
 import { mountQuotaAccounts } from './openalex-quota.js';
-import { facts, disclosure, field, form as operationForm, params as queryString } from './ui.js';
+import { facts, disclosure, field, inline, literal, form as operationForm, params as queryString } from './ui.js';
 
 const crawlApi = '/api/admin/crawl';
 const states = {PENDING:'待启动', RUNNING:'采集中', RETRYING:'等待重试', SUCCESS:'已完成', FAILED:'失败', STOPPED:'已停止'};
@@ -386,13 +386,15 @@ export function mountCrawl(container, {request, onBack, signal}) {
     const cs = task.openAlexFieldId === 17 || task.scopeKey === 'openalex:primary_topic.field.id:17';
     const partitions = {AI_SOFTWARE:'人工智能与软件', OTHER_CS:'其他子领域'};
     const field = cs ? ['计算机科学',partitions[task.openAlexPartition]].filter(Boolean).join(' · ') : '';
-    const scope = task.doi || batch?.label || [task.issn, task.queryText || field].filter(Boolean).join(' · ') || task.batchId;
+    const scope = task.doi || batch?.label || (task.queryText
+      ? literal([task.issn,task.queryText].filter(Boolean).join(' · '))
+      : [task.issn,field].filter(Boolean).join(' · ')) || task.batchId;
     const dateLabel = task.mode === 'BACKFILL' ? '补采出版日期 ' : '';
     const range = [!task.doi && task.fromDate ? dateLabel + task.fromDate + ' 至 ' + task.untilDate : '',
       scope, '上限 ' + task.maxRecords + ' 条',new Date(task.createdAt).toLocaleString('zh-CN',{hour12:false})];
-    row.append(heading, element('p',range.filter(Boolean).join(' · '),'material-data'));
+    row.append(heading, inline(element('p',null,'collection-scope'),range));
     const counts = [['已获取','received'],['新增','inserted'],['更新','updated'],['未变','unchanged'],['排除','excluded'],['冲突','conflicts']];
-    row.append(element('p',counts.map(([label,key]) => label + ' ' + (task[key] ?? 0)).join(' · ')));
+    row.append(inline(element('p'),counts.map(([label,key]) => inline(element('span'),[label,task[key] ?? 0],' '))));
     if (batchLimit) row.append(element('p','本批已达到上限，后续批次可从已保存的断点继续。'));
     else if (task.errorCode || task.errorMessage) row.append(element('p',[task.errorCode,task.errorMessage].filter(Boolean).join(' · '),'notice'));
     else if (task.completionReason) row.append(element('p', completion[task.completionReason] || task.completionReason));

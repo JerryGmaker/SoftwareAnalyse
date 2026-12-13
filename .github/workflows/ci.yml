@@ -107,6 +107,9 @@ jobs:
           node ../scripts/test-paper-tools.cjs
           node ../scripts/test-openalex-quota-web.cjs
           node ../scripts/test-research-web.cjs
+          node ../scripts/test-english-catalog.cjs
+          node ../scripts/test-english-account.cjs
+          node ../scripts/test-english-hub.cjs
           node ../scripts/test-web-personal.cjs "http://127.0.0.1:$PORT/api/web/"
           node ../scripts/test-preferences-web.cjs "http://127.0.0.1:$PORT/api/web/"
           python3 ../scripts/performance/seed-search-demo.py --port "$PORT" --confirm-local-demo

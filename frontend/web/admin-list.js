@@ -1,4 +1,4 @@
-import {node, button, form, facts, paging, controls, params} from './ui.js';
+import {original,node, button, form, facts, paging, controls, params} from './ui.js';
 
 export const reasonField = {type:'textarea', required:true, maxLength:2000};
 export const evidenceField = {type:'url', required:true, maxLength:2048};
@@ -53,7 +53,8 @@ export function listView(host, view, endpoint, options = {}) {
         if (details.children.length) details.scrollIntoView({block:'nearest'});
       };
       const label = rowLabel(row);
-      item.append(button(label || '查看记录',open(view,selected)));
+      const choice = button(label || '查看记录',open(view,selected));
+      item.append(label && [row.title,row.name,row.targetLabel].includes(label) ? original(choice) : choice);
       if (row.state || row.lifecycleState || row.revision != null) {
         const labels = {ACTIVE:'有效',RETRACTED:'已失效',DELETED:'已删除',OPEN:'待处理',REJECTED:'已驳回',ADOPTED:'已采纳',KEPT:'保留未匹配'};
         const state = row.state || row.lifecycleState;

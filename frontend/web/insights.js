@@ -474,6 +474,7 @@ window.AcademicInsights = Object.freeze({
       const badge = el('span', 'result-type', types[work.type] || '成果');
       badge.dataset.type = work.type;
       const heading = el('h1', 'detail-title', work.title);
+      heading.translate = false;
       heading.tabIndex = -1;
       const flags = el('div','detail-flags');
       flags.append(badge);
@@ -514,22 +515,23 @@ window.AcademicInsights = Object.freeze({
       if (work.abstractText || work.type === 'PAPER') detail.append(readingTools(work));
       detail.append(main,side);
       const facts = el('dl', 'detail-facts');
-      function fact(label, raw) {
+      function fact(label, raw, verbatim = false) {
         const value = Array.isArray(raw) ? raw.join('、') : raw;
         if (value == null || value === '' || typeof value === 'object' && !(value instanceof Node)) return;
         const dd = el('dd');
+        if (verbatim) dd.translate = false;
         dd.append(value instanceof Node ? value : String(value));
         facts.append(el('dt', '', label), dd);
       }
       fact(dates[work.dateKind] || '日期', work.dateValue || work.year || '未提供');
-      fact('载体', work.venue);
+      fact('载体', work.venue, true);
       fact(identifiers[work.identifierType] || '编号', work.identifier);
-      fact('主管机构', work.authority);
+      fact('主管机构', work.authority, true);
       if (work.doi) fact('DOI', externalLink(work.doi, 'https://doi.org/' + work.doi.split('/').map(encodeURIComponent).join('/')));
       const fields = work.details || {};
       if (fields.pages) fact('页码', fields.pages);
       else { fact('起始页', fields.firstPage); fact('结束页', fields.lastPage); }
-      for (const [key, label] of Object.entries(detailLabels)) fact(label, fields[key]);
+      for (const [key, label] of Object.entries(detailLabels)) fact(label, fields[key], true);
       fact('获奖对象类型', ({ PERSON: '个人', ORGANIZATION: '机构' })[fields.recipientType] || fields.recipientType);
       if (work.type === 'PAPER') {
         if (work.ccfJournal) fact('CCF 软件工程期刊', externalLink(`${work.ccfJournal.tier} 类`, work.ccfJournal.sourceUrl));
@@ -550,16 +552,16 @@ window.AcademicInsights = Object.freeze({
       }
       fact('研究领域', work.fields?.map(field => field.fieldName + (field.fieldSource === 'OPENALEX' ? '（OpenAlex）' :
         field.fieldSource === 'TEXT_RULE' ? '（题录规则推断）' : '')));
-      fact('参与机构', work.institutions?.map(item => item.name));
+      fact('参与机构', work.institutions?.map(item => item.name), true);
       if (work.sourceInstitutions?.length) {
         const sources = document.createDocumentFragment();
         work.sourceInstitutions.forEach((item, index) => {
           if (index) sources.append('、');
           sources.append(externalLink(item.name, item.sourceUrl));
         });
-        fact('来源匹配机构', sources);
+        fact('来源匹配机构', sources, true);
       }
-      fact('研究主题', work.paperThemes);
+      fact('研究主题', work.paperThemes, true);
       if (work.lifecycleState === 'RETRACTED') fact('成果状态', '已撤回');
       function section(title, body, target = main, icon) {
         const box = el('section', 'detail-section');
@@ -571,8 +573,11 @@ window.AcademicInsights = Object.freeze({
       }
       section('题录信息', facts, side, 'page');
       side.prepend(links);
-      if (work.abstractText) section('摘要', el('p','detail-abstract',work.abstractText), main, 'abstract')
-        .classList.add('detail-summary');
+      if (work.abstractText) {
+        const abstract = el('p','detail-abstract',work.abstractText);
+        abstract.translate = false;
+        section('摘要', abstract, main, 'abstract').classList.add('detail-summary');
+      }
       if (work.type === 'PAPER') {
         const access = work.paperAccess || {};
         const references = access.references || [];
@@ -591,6 +596,7 @@ window.AcademicInsights = Object.freeze({
           const list = el('ol');
           for (const reference of references) {
             const entry = el('li');
+            entry.translate = false;
             const label = reference.title || reference.local?.title || reference.doi || reference.openAlexId || reference.citation;
             if (reference.local) entry.append(routeLink(label, { work: reference.local.id, revision: work.revision, page: null }));
             else if (reference.publisherUrl || reference.sourceUrl) entry.append(externalLink(label, reference.publisherUrl || reference.sourceUrl));
@@ -613,9 +619,13 @@ window.AcademicInsights = Object.freeze({
             item.append(directoryLink(person.name + '（' + person.scholarId + '）', {
               view:'scholar', revision:work.revision, id:person.scholarId, dataset:work.simulated ? 'demo' : 'real'
             }));
-          } else item.append(el('span','person-name', person.name || '未署名'));
+          } else item.append(el('span',person.name ? 'person-name' : '', person.name || '未署名'));
           if (person.role) item.append(el('span','person-role',roles[person.role] || person.role));
-          if (person.institutionName) item.append(el('span','person-place',person.institutionName));
+          if (person.institutionName) {
+            const affiliation=el('span','person-place',person.institutionName);
+            affiliation.translate=false;
+            item.append(affiliation);
+          }
           list.append(item);
         }
         people.append(insightIcon('people'), list);

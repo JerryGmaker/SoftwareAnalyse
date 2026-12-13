@@ -1,4 +1,4 @@
-import {node,button,controls,link,field,form,params,disclosure} from './ui.js';
+import {uiText,original,literal,inline,node,button,controls,link,field,form,params,disclosure} from './ui.js';
 import {action,send,muted,date,download,secret,block} from './workspace-tools.js';
 
 const privacy='/api/me/privacy';
@@ -36,7 +36,7 @@ export async function mountPrivacy(host,view) {
     devices.append(line);
   }
   devices.append(action(view,'退出其他设备',async()=>{
-    if (!confirm('仅保留当前登录设备？')) return;
+    if (!confirm(uiText('仅保留当前登录设备？'))) return;
     await send(view,privacy+'/signout-others');await reload('已退出其他设备。');
   }));
   const change=form([secret('当前密码','password'),secret('新密码（12–128 位）','replacement')],'修改密码并退出',async values=>{
@@ -65,7 +65,7 @@ export async function mountPrivacy(host,view) {
     download('个人数据.json',JSON.stringify(data,null,2));
   });
   const clear=action(view,'清空检索与阅读记录',async()=>{
-    if(!confirm('清空检索与阅读历史？不会删除收藏、私人笔记、计划与检索订阅。')) return;
+    if(!confirm(uiText('清空检索与阅读历史？不会删除收藏、私人笔记、计划与检索订阅。'))) return;
     await send(view,'/api/me/library/clear',{section:'search'});
     await send(view,'/api/me/library/clear',{section:'reading'});status.textContent='历史已清空。';
   });
@@ -73,7 +73,10 @@ export async function mountPrivacy(host,view) {
   if(view.user.role!=='ADMIN') {
     const close=form([muted('将退出所有设备，清理私人资料、笔记、收藏、订阅和履历，解除本人门户与成果关联。公共成果、共同作者的贡献、审核材料和审计记录会保留。操作不可撤销。'),
       secret('当前密码','password'),field('输入「确认注销」','confirmation',{required:true})],'永久注销账号',async values=>{
-      if (!confirm('确认永久注销？请先完成个人数据导出。')) return;
+      const phrase=document.documentElement.lang==='en'?'DELETE':'确认注销';
+      if (values.get('confirmation')!==phrase) throw Error('输入「确认注销」');
+      if (!confirm(uiText('确认永久注销？请先完成个人数据导出。'))) return;
+      values.set('confirmation','确认注销');
       await send(view,privacy+'/close',Object.fromEntries(values));clearSession('账号已注销。');
     },status);
     data.append(disclosure('注销账号',close));
@@ -92,7 +95,7 @@ export async function mountResume(host,view) {
     '手填 ORCID '+(user.orcid||'未填写'),'授权绑定 '+(data.verifiedOrcid||'未绑定')].join(' · ')));
   const tools=controls(link('编辑个人资料','#profile'),link('申请与审核','#workspace'),link('申诉反馈','#feedback'));
   if (data.verifiedOrcid) tools.append(action(view,'解除 ORCID 绑定',async()=>{
-    if(!confirm('解除授权绑定？手填编号与平台审核状态不受影响。')) return;
+    if(!confirm(uiText('解除授权绑定？手填编号与平台审核状态不受影响。'))) return;
     await api('/api/me/orcid',{method:'DELETE'});await mountResume(host,view);
   }));
   else if (data.oauth) tools.append(action(view,'ORCID 授权',async()=>{location.href=(await send(view,'/api/me/orcid/start')).href;}));
@@ -102,7 +105,7 @@ export async function mountResume(host,view) {
   const visibility=block('名片可见内容',muted('未勾选的字段仅自己可见。公开名片使用已认领的学者姓名，保留原公开署名。'));
   for (const [key,label] of Object.entries({...labels,...shared})) visibility.append(field('公开'+label,'visible-'+key,{type:'checkbox',value:data.visible.includes(key)}));
   const pins=block('代表作 · 最多 5 项');
-  for(const work of data.works) pins.append(field(work.title,'pin-'+work.id,{type:'checkbox',value:data.pinned.includes(work.id)}));
+  for(const work of data.works) pins.append(original(field(work.title,'pin-'+work.id,{type:'checkbox',value:data.pinned.includes(work.id)})));
   if (!data.works.length) pins.append(muted('确认贡献后可选择代表作。'));
   const published=field('公开学术名片','published',{type:'checkbox',value:data.published});
   if (!user.scholarId) published.querySelector('input').disabled=true;
@@ -132,7 +135,7 @@ export async function publicCard(host,api,id) {
       head.append(image);
     }
     const title=node('div');
-    title.append(node('h1',card.name),muted([data.affiliation,data.interests,card.simulated?'演示数据':'公开名片'].filter(Boolean).join(' · ')));
+    title.append(original(node('h1',card.name)),inline(muted(),[data.affiliation&&literal(data.affiliation),data.interests&&literal(data.interests),card.simulated?'演示数据':'公开名片']));
     const qr=node('img');qr.alt='本页二维码';qr.width=108;qr.height=108;qr.src='/api/qr?'+params({url:new URL(cardUrl(id),location.href).href});
     head.append(title,qr);
     host.replaceChildren(head,controls(
@@ -143,9 +146,9 @@ export async function publicCard(host,api,id) {
     for (const [key,label] of Object.entries({...shared,...labels})) {
       if (!data[key]||['avatar','affiliation','interests'].includes(key)) continue;
       if(key==='websites') {
-        if (data.websites.length) host.append(controls(...data.websites.map(site=>link(site.label,site.url))));
+        if (data.websites.length) host.append(controls(...data.websites.map(site=>original(link(site.label,site.url)))));
       } else if(key==='github') host.append(link('GitHub',data.github));
-      else host.append(block(label,node('p',data[key])));
+      else host.append(block(label,original(node('p',data[key]))));
     }
     const annual=new Map();
     const years=[...new Set(card.works.map(work=>work.year).filter(Boolean))].sort((a,b)=>b-a);
@@ -171,9 +174,9 @@ export async function publicCard(host,api,id) {
       timeline.replaceChildren();
       for (const work of items) {
         const item=node('article',null,'lab-record');
-        item.append(link(work.title,'./?'+params({dataset,work:work.id})),
-          muted([work.pinned?'代表作':'',types[work.type],work.year||'年份未知',work.venue,work.lifecycleState==='RETRACTED'?'已撤回或失效':'',
-            work.citationCount==null?'引用未知':'引用 '+work.citationCount].filter(Boolean).join(' · ')));
+        item.append(original(link(work.title,'./?'+params({dataset,work:work.id}))),
+          inline(muted(),[work.pinned?'代表作':'',types[work.type],work.year||'年份未知',work.venue&&literal(work.venue),work.lifecycleState==='RETRACTED'?'已撤回或失效':'',
+            work.citationCount==null?'引用未知':'引用 '+work.citationCount]));
         timeline.append(item);
       }
       if (!items.length) timeline.append(muted('暂无符合条件的已确认成果。'));
@@ -205,7 +208,7 @@ export async function publicCard(host,api,id) {
     if (card.works.length) {
       const updates=[...card.works].sort((a,b)=>b.revision-a.revision).slice(0,5);
       host.append(block('最近更新',muted('按目录版本列出最近新增或修订的已确认成果。'),
-        ...updates.map(w=>controls(muted('R'+w.revision),link(w.title,'./?'+params({dataset,work:w.id}))))));
+        ...updates.map(w=>controls(muted('R'+w.revision),original(link(w.title,'./?'+params({dataset,work:w.id})))))));
     }
     if (card.people.length) host.append(block('共同作者',controls(...card.people.map(person=>link(person.name+' · '+person.total+' 项',
       'directory.html?'+params({dataset,view:'scholar',id:person.scholarId}))))));
@@ -213,7 +216,7 @@ export async function publicCard(host,api,id) {
     for (const change of card.citationChanges || []) {
       const work=card.works.find(w=>w.id===change.id);
       if (!work) continue;
-      updates.append(controls(link(work.title,'./?'+params({dataset,work:work.id,revision:change.revision})),
+      updates.append(controls(original(link(work.title,'./?'+params({dataset,work:work.id,revision:change.revision}))),
         muted('R'+change.revision+' · '+change.citationSource+' · '+change.priorCount+' → '+change.citationCount+' 次')));
     }
     host.append(block('引用变化',muted(updates.childElementCount

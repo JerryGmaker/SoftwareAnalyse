@@ -94,6 +94,12 @@
       const current = control(source);
       const candidate = String(filters[key] ?? current.value);
       const editor = current.cloneNode(true);
+      if (editor.options) {
+        for (const [index,option] of [...editor.options].entries()) {
+          const source = current.options[index];
+          option.text = window.uiSource?.(source) ?? source.text;
+        }
+      }
       editor.removeAttribute('form');
       editor.removeAttribute('aria-label');
       editor.name = 'intent-' + key;
@@ -130,7 +136,8 @@
     notes.append(hint('已保留其他筛选条件。确认后将按上方条件检索。'));
     const [,from,to] = pending.map(entry => entry.editor);
     const apply = button('确认检索',()=>{
-      to.setCustomValidity(from.value && to.value && +from.value > +to.value ? '结束年份不能早于起始年份。' : '');
+      const warning = '结束年份不能早于起始年份。';
+      to.setCustomValidity(from.value && to.value && +from.value > +to.value ? (window.uiText?.(warning) ?? warning) : '');
       if (pending.some(({editor})=>!editor.reportValidity())) return;
       for (const {source,editor} of pending) setValue(source, editor.value);
       close();
@@ -166,7 +173,11 @@
           }
         }
       } catch {
-        if (!signal.aborted) body.replaceChildren(elem('p','lab-alert','解析服务暂时不可用，原问题已保留。'), hint(q));
+        if (!signal.aborted) {
+          const originalText=hint(q);
+          originalText.translate=false;
+          body.replaceChildren(elem('p','lab-alert','解析服务暂时不可用，原问题已保留。'), originalText);
+        }
       } finally {
         body.removeAttribute('aria-busy');
       }
@@ -305,7 +316,9 @@
           row.id = 'suggestion-' + hints.children.length;
           row.setAttribute('role','option');
           row.setAttribute('aria-selected','false');
-          row.append(elem('span','',fieldNames[option.field] || '建议'),elem('span','',option.label));
+          const suggestion = elem('span','',option.label);
+          suggestion.translate = false;
+          row.append(elem('span','',fieldNames[option.field] || '建议'),suggestion);
           row.addEventListener('mousedown',e=>e.preventDefault());
           row.addEventListener('click',()=>chooseSuggestion(option));
           hints.append(row);
@@ -348,6 +361,7 @@
     url.searchParams.set('work',item.id);
     url.hash = '';
     const link = elem('a','lab-link',item.title);
+    link.translate = false;
     link.href = url.href;
     link.dataset.route = '';
     return link;

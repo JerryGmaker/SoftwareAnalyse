@@ -58,11 +58,14 @@
       const row = el('li');
       const label = keyword ? (/^(ai|ml|llms?|nlp|gpt|rag|cnn|gnn|bert)$/.test(item.term)
         ? item.term.toUpperCase() : item.term) : item.title;
-      const link = el('a', label);
+      const link = el('a');
+      const term = el('bdi',label);
+      term.translate = false;
+      term.title = label;
+      link.append(term);
       const params = new URLSearchParams({dataset});
       params.set(keyword ? 'q' : 'work', keyword ? item.term : item.id);
       link.href = '?' + params;
-      link.title = label;
       link.dataset.route = '';
       link.setAttribute('aria-label', (keyword ? '检索热词 ' : '查看论文 ') + label);
       if (keyword) link.addEventListener('click', () => search(item.term, dataset));

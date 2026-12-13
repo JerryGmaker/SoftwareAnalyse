@@ -1,4 +1,4 @@
-import {node,button,controls,field,form,link,params,disclosure} from './ui.js';
+import {uiText,literal,inline,original,node,button,controls,field,form,link,params,disclosure} from './ui.js';
 import {muted,date,action,send,block,download} from './workspace-tools.js';
 
 const fields={question:'研究问题',method:'方法',dataset:'数据集',sample:'样本',conditions:'实验条件',baseline:'基线',metrics:'指标',openSource:'开源状态',limitations:'局限'};
@@ -25,7 +25,7 @@ function importer(view,reload) {
     for (const row of result.items) {
       const line=node('li');
       const state=node('strong',({NEW:'新增',FAILED:'失败',DUPLICATE:'重复',CONFLICT:'冲突'})[row.status]);
-      state.dataset.kind=row.status;line.append(state,' '+row.title,muted(row.reason));list.append(line);
+      state.dataset.kind=row.status;line.append(state,' ',literal(row.title),muted(row.reason));list.append(line);
     }
     const commit=action(view,'确认新增 '+result.newCount+' 条',async()=>{
       const saved=await send(view,root+'/import',{...body,confirm:true});
@@ -52,7 +52,7 @@ function noteEditor(item,note,view,reload) {
   const input=page.querySelector('input');input.min=1;input.max=100000;
   const rows=Object.entries(noteFields).map(([key,title])=>field(title,key,{type:['annotation','quote','limitations'].includes(key)?'textarea':'text',maxLength:4000,value:note?.fields[key]}));
   const editor=form([page,...rows],note?'保存修改':'保存私人笔记',async values=>{
-    if (note?.contentRevision!=null && note.contentRevision!==item.revision && !confirm('原文版本已变化，确认已核对页码和摘录？')) return;
+    if (note?.contentRevision!=null && note.contentRevision!==item.revision && !confirm(uiText('原文版本已变化，确认已核对页码和摘录？'))) return;
     const page=values.get('page')?Number(values.get('page')):null;values.delete('page');
     await send(view,root+'/notes',{entryId:item.id,id:note?.id,fields:Object.fromEntries(values),page,revision:item.revision});
     await reload('笔记已保存。');
@@ -71,7 +71,7 @@ function planEditor(item,plan,view,reload) {
     },view.status);
   operation.classList.add('desk-fields');
   if (plan) operation.append(action(view,'移除计划',async()=>{
-    if (!confirm('移除待办和截止日期？阅读记录仍然保留。')) return;
+    if (!confirm(uiText('移除待办和截止日期？阅读记录仍然保留。'))) return;
     await view.api(root+'/plans/'+item.id,{method:'DELETE'});await reload('已移除。');
   }));
   return disclosure(plan?'更新阅读计划':'添加阅读计划',operation);
@@ -83,7 +83,7 @@ function notePanel(item,note,view,reload) {
   const stale=note.contentRevision!=null&&note.contentRevision!==item.revision;
   for (const [key,label] of Object.entries(noteFields)) {
     if (!note.fields[key]) continue;
-    const value=node('dd');value.append(node(key==='quote'?'mark':'span',note.fields[key]));
+    const value=node('dd');value.append(original(node(key==='quote'?'mark':'span',note.fields[key])));
     facts.append(node('dt',label),value);
   }
   const bar=controls(muted((note.pageNumber?'第 '+note.pageNumber+' 页 · ':'')+date(note.updatedAt)));
@@ -98,7 +98,7 @@ function notePanel(item,note,view,reload) {
     open.target='_blank';open.rel='noopener noreferrer';bar.replaceChildren(open);
   }));
   bar.append(action(view,'删除笔记',async()=>{
-    if (!confirm('永久删除该笔记？')) return;
+    if (!confirm(uiText('永久删除该笔记？'))) return;
     await view.api(root+'/notes/'+note.id,{method:'DELETE'});await reload('已删除。');
   }));
   if (stale) details.append(muted('题录已换版，请重新核对摘录和页码。'));
@@ -130,12 +130,13 @@ export async function mountLab(host,view) {
     ],'应用',async values=>{
       if (!selected.size) throw Error('请先选择条目');
       const op=values.get('operation');
-      if (op==='MERGE'&&!confirm('按勾选顺序合并至首项？原始资料和每份笔记都会保留。')) return;
+      if (op==='MERGE'&&!confirm(uiText('按勾选顺序合并至首项？原始资料和每份笔记都会保留。'))) return;
       await send(view,root+'/organize',{...Object.fromEntries(values),from:filter.topic,ids:[...selected]});
       selected.clear();filter.topic='';await reload('整理完成，可撤销上一步。');
     },status);
     organize.classList.add('queue-filter');
     if (data.undo) organize.append(action(view,'撤销上一步',async()=>{await send(view,root+'/undo');await reload('已撤销。');}));
+    for (const option of filterBox.querySelectorAll('select[name=topic] option')) if (option.value) original(option);
     const list=node('div');
     const groups=new Map(data.merges.map(row=>[row.entryId,row.targetId]));
     const available=new Set(data.items.map(row=>row.id));
@@ -157,12 +158,14 @@ export async function mountLab(host,view) {
       const topics=(topicMap.get(item.id)||[]).map(t=>t.topic);
       const group=groups.get(item.id);
       const label=field(item.title||'题录不可用',item.id,{type:'checkbox',value:selected.has(item.id)});
+      if (item.title) original(label);
       label.addEventListener('change',e=>{if(e.target.checked)selected.add(item.id);else selected.delete(item.id);update();});
       const progress=plan?.progress??item.readingProgress??0;
-      const meta=[item.workId?'公开题录':'私人资料',item.year,item.authorText,item.doi,item.folder,item.tags,...topics,state(progress)+' '+progress+'%',notes.length+' 份笔记'].filter(Boolean).join(' · ');
+      const sources=[item.authorText,item.doi,item.folder,item.tags,...topics].filter(Boolean).map(literal);
+      const meta=[item.workId?'公开题录':'私人资料',item.year,...sources,state(progress)+' '+progress+'%',notes.length+' 份笔记'];
       const article=node('article',null,'lab-record');
-      article.append(label,muted(meta));
-      if (plan) article.append(muted([plan.dueDate?'截止 '+plan.dueDate:'',plan.todo].filter(Boolean).join(' · ')));
+      article.append(label,inline(muted(),meta));
+      if (plan) article.append(inline(muted(),[plan.dueDate?'截止 '+plan.dueDate:'',plan.todo&&literal(plan.todo)]));
       const bar=controls();
       if (item.workId) bar.append(link('查看成果',workLink(item)),link('追踪更正','account.html?'+params({dataset:item.simulated?'demo':'real',query:params({trackedWork:item.workId,dataset:item.simulated?'demo':'real'})})+'#subscriptions'));
       if (item.workType==='PAPER') {
@@ -170,7 +173,7 @@ export async function mountLab(host,view) {
         bar.append(link('追踪被引','account.html?'+params({dataset,query:params({citedWork:item.workId,dataset})})+'#subscriptions'));
       }
       if (item.importFormat) bar.append(action(view,'删除私人资料',async()=>{
-        if (!confirm('删除这份私人资料及其所有笔记和计划？')) return;
+        if (!confirm(uiText('删除这份私人资料及其所有笔记和计划？'))) return;
         await api(root+'/imports/'+item.id,{method:'DELETE'});selected.delete(item.id);await reload('已删除。');
       }));
       const panel=node('div');
@@ -223,9 +226,9 @@ export async function mountCompare(host,view) {
     const rows=await api(root+'/comparisons');
     saved.replaceChildren();
     for (const draft of rows) {
-      saved.append(controls(action(view,draft.name,async()=>show(await api(root+'/comparisons/'+draft.id))),
+      saved.append(controls(original(action(view,draft.name,async()=>show(await api(root+'/comparisons/'+draft.id)))),
         muted('R'+draft.revision+' · '+date(draft.updatedAt)),action(view,'删除草稿',async()=>{
-          if(!confirm('永久删除此比较草稿？'))return;
+          if(!confirm(uiText('永久删除此比较草稿？')))return;
           await api(root+'/comparisons/'+draft.id,{method:'DELETE'});editor.replaceChildren();await drafts();
         })));
     }
@@ -237,33 +240,40 @@ export async function mountCompare(host,view) {
     title.append(node('th','比较维度'));
     const body=table.createTBody();
     const inputs=new Map();
+    const columnIds=new Map();
     for (const row of data.rows) {
       const cell=node('th');
-      cell.append(link(row.title,'./?'+params({work:row.id,dataset:data.dataset,revision:data.revision})),muted(row.doi||'DOI 未知'));
+      const name=original(link(row.title,'./?'+params({work:row.id,dataset:data.dataset,revision:data.revision})));
+      name.id='compare-paper-'+columnIds.size;
+      columnIds.set(row.id,name.id);
+      cell.scope='col';
+      cell.append(name,muted(row.doi||'DOI 未知'));
       title.append(cell);inputs.set(row.id,{});
     }
     for (const [key,label] of Object.entries(fields)) {
-      const line=body.insertRow();line.append(node('th',label));
+      const line=body.insertRow(), criterion=node('th',label);
+      criterion.scope='row';criterion.id='compare-'+key;line.append(criterion);
       for (const row of data.rows) {
         const text=node('textarea');
-        text.setAttribute('aria-label',row.title+' · '+label);text.value=row.fields[key]||'';text.placeholder='未知';
+        text.setAttribute('aria-labelledby',columnIds.get(row.id)+' '+criterion.id);
+        text.value=row.fields[key]||'';text.placeholder='未知';
         text.maxLength=1000;line.insertCell().append(text);inputs.get(row.id)[key]=text;
       }
     }
     const edits=()=>Object.fromEntries([...inputs].map(([id,values])=>[id,Object.fromEntries(Object.entries(values).map(([key,input])=>[key,input.value.trim()]))]));
     wrap.append(table);
     const exportCsv=action(view,'导出 CSV',()=>{
-      const rows=[['标题','DOI','目录','版本','原始编号',...Object.values(fields)]];
+      const rows=[['标题','DOI','目录','版本','原始编号',...Object.values(fields)].map(uiText)];
       const draft=edits();
       for (const row of data.rows) rows.push([row.title,row.doi,data.dataset,data.revision,row.id,...Object.keys(fields).map(k=>draft[row.id][k])]);
       const quote=raw=>{
-        let value=String(raw||'未知');
+        let value=String(raw??'')||uiText('未知');
         if (/^[\s]*[+\-=@]/.test(value)) value="'"+value;
         return '"'+value.replaceAll('"','""')+'"';
       };
       download('论文比较.csv','\ufeff'+rows.map(row=>row.map(quote).join(',')).join('\r\n'),'text/csv;charset=utf-8');
     });
-    const save=form([field('比较名称','name',{value:data.name||'论文比较',maxLength:100,required:true})],'保存草稿',async values=>{
+    const save=form([field('比较名称','name',{value:data.name||uiText('论文比较'),maxLength:100,required:true})],'保存草稿',async values=>{
       const result=await send(view,root+'/compare',{id:data.id,name:values.get('name'),dataset:data.dataset,revision:data.revision,ids:data.rows.map(row=>row.id),edits:edits()});
       data.id=result.id;status.textContent='已保存私人草稿。';await drafts();
     },status);

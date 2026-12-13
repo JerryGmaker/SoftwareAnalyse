@@ -1,4 +1,4 @@
-import {node, button, field, form, controls, facts, paging, params, identifier as id} from './ui.js';
+import {uiText,node, button, field, form, controls, facts, paging, params, identifier as id} from './ui.js';
 
 const stateLabels = {PENDING:'待受理',UNDER_REVIEW:'审核中',NEED_MORE_INFO:'待补充',RESOLVED:'已处理',REJECTED:'已驳回'};
 const issues = {METADATA:'资料错误',IDENTITY:'人物或身份关联问题',DUPLICATE:'疑似重复',BROKEN_LINK:'链接失效',OTHER:'其他'};
@@ -60,7 +60,7 @@ export async function mountFeedback(host, {api,status,signal,user,state = {},acc
         copied.setAttribute('role','status');
         const copy = button('复制编号与凭据',async () => {
           try {
-            await navigator.clipboard.writeText('受理编号 ' + receipt.id + '\n查询凭据 ' + receipt.receipt);
+            await navigator.clipboard.writeText(uiText('受理编号') + ' ' + receipt.id + '\n' + uiText('查询凭据') + ' ' + receipt.receipt);
             copied.textContent = '已复制，请妥善保管。';
           } catch { copied.textContent = '无法访问剪贴板，请手动复制上方的编号和凭据。'; }
         });

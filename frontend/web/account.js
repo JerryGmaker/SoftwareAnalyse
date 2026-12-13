@@ -1,3 +1,4 @@
+import { literal } from './ui.js';
 import { mountWorkspace, workspaceTools } from './claims.js';
 import { mountLibrary, deskIcon } from './personal.js';
 import { publicCard, mountRecovery } from './workspace-profile.js';
@@ -153,7 +154,7 @@ function renderIdentity() {
   const role = document.createElement('span');
   role.className = 'workspace-role';
   role.textContent = roleNames[user.role] || user.role;
-  document.querySelector('#workspace-user').replaceChildren(name,role);
+  document.querySelector('#workspace-user').replaceChildren(literal(name),role);
   document.querySelector('.workspace-avatar').textContent = Array.from(name.trim())[0]?.toUpperCase() || '';
   document.querySelector('#workspace-title').textContent = user.role === 'ADMIN' ? '管理工作台' : '个人工作台';
   document.querySelector('.desk-section-label').textContent = user.role === 'ADMIN' ? '平台管理' : '研究与账号';

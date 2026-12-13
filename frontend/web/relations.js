@@ -17,6 +17,19 @@ const actions={SUBMIT:'提交',APPROVE:'核验通过',REQUEST_INFO:'要求补件
 const access={UNKNOWN:'尚未核实',OPEN:'可访问',RESTRICTED:'需授权',OFFLINE:'已下线'};
 const labels={graph:'成果图谱',report:'研究报表',desk:'申请与审核',requests:'全文请求',monitor:'运行监控'};
 const date=value=>value?new Date(value).toLocaleDateString('zh-CN'):'未知';
+const ui=text=>window.uiText?.(text)??text;
+const raw=element=>{element.setAttribute('translate','no');return element};
+const original=value=>raw(node('span',value));
+// Mark bibliographic values so an exact match with a UI term cannot change a citation.
+const verbatim=value=>({verbatim:value});
+const exportCell=value=>value&&typeof value==='object'&&'verbatim' in value?clean(value.verbatim):ui(clean(value));
+const generatedCitations=new WeakMap();
+window.addEventListener('academic-languagechange',()=>{
+  for(const cite of content.querySelectorAll('textarea[readonly]')){
+    const render=generatedCitations.get(cite);
+    if(render)cite.value=render();
+  }
+});
 const clean=value=>String(value??'').trim();
 const note=text=>node('p',text,'note');
 const values=formData=>Object.fromEntries([...formData].map(([k,v])=>[k,clean(v)]));
@@ -59,7 +72,7 @@ function table(headers,rows) {
 function exportButton(name,rows) {
   return button('导出 Excel',()=>{
     const content=typeof rows==='function'?rows():rows;
-    window.PaperTools.save(window.PaperTools.workbook(content.map(row=>row.map(clean))),name+'.xlsx');
+    window.PaperTools.save(window.PaperTools.workbook(content.map(row=>row.map(exportCell))),ui(name)+'.xlsx');
   });
 }
 function session() {
@@ -151,8 +164,9 @@ function recordPane(data) {
   if(!data.records.length) box.append(note('此目录版本暂无已核验关联。'));
   for(const row of data.records) {
     const card=node('article',null,'item');
-    card.append(node('h3',kinds[row.kind]+' · '+row.label));
-    const meta=[row.versionDate,row.versionLabel,row.licenseText,access[row.accessState],row.institutionName,'核验于 '+date(row.verifiedAt),'目录 R'+row.publishedRevision];
+    const heading=node('h3');
+    heading.append(node('span',kinds[row.kind]),' · ',original(row.label));card.append(heading);
+    const meta=[row.versionDate,row.versionLabel,row.licenseText,access[row.accessState],row.institutionName,'核验于 '+date(row.verifiedAt),row.publishedRevision!=null?'目录 R'+row.publishedRevision:''];
     card.append(note(meta.filter(Boolean).join(' · ')));
     const links=controls(external('查看依据',row.evidenceUrl));
     if(row.other) {
@@ -163,15 +177,16 @@ function recordPane(data) {
         link('展开关联图',local({dataset,revision:data.revision,id})));
     }
     if(row.resourceUrl&&row.accessState!=='OFFLINE') links.append(external(versions[row.kind]?'打开对应版本':'打开资源',row.resourceUrl));
-    card.append(node('p',row.evidence),links);
+    card.append(raw(node('p',row.evidence)),links);
     if(versions[row.kind]) {
       const cite=node('textarea');
       cite.readOnly=true;cite.setAttribute('aria-label','指定版本引文');
       const target=row.other?(row.workId===data.work.id?{...row.other,contributors:row.contributors}:data.work):null;
       const reference=target?window.PaperTools.citation(target,'gb'):row.label;
-      cite.value=[reference,versions[row.kind],row.versionLabel,row.versionDate,
+      const render=()=>[reference,ui(versions[row.kind]),row.versionLabel,row.versionDate,
         target?.doi?'https://doi.org/'+target.doi:(row.accessState!=='OFFLINE'&&row.resourceUrl)||row.evidenceUrl]
         .filter(Boolean).join(' ');
+      generatedCitations.set(cite,render);cite.value=render();
       const response=status();
       const copy=button('复制版本引文',async()=>{
         try {await navigator.clipboard.writeText(cite.value);response.textContent='已复制。';}
@@ -287,7 +302,7 @@ function graphPane(data) {
   function inspect(edge) {
     selected=edge;
     const row=edge.row;
-    info.replaceChildren(node('h3',edge.label),node('p',nodes.get(edge.from).title+' → '+nodes.get(edge.to).title),evidence(row));
+    info.replaceChildren(node('h3',edge.label),raw(node('p',nodes.get(edge.from).title+' → '+nodes.get(edge.to).title)),evidence(row));
     for(const id of new Set([edge.from,edge.to])) {
       const target=nodes.get(id);
       if(target.resource) {
@@ -345,9 +360,9 @@ function graphPane(data) {
       const work=nodes.get(id),center=id===root.id;
       const attrs=work.resource?{role:'button',tabindex:0}:{href:detail(id,data.revision)};
       const g=svg(work.resource?'g':'a',{...attrs,transform:'translate('+x+' '+y+')','aria-label':work.title,class:center?'core':'leaf'});
-      const title=svg('title');title.textContent=work.title;
+      const title=raw(svg('title'));title.textContent=work.title;
       const radius=center?21:11;
-      const caption=svg('text',{y:radius+21,'text-anchor':'middle'});
+      const caption=raw(svg('text',{y:radius+21,'text-anchor':'middle'}));
       const count=13;
       caption.textContent=Array.from(work.title).slice(0,count).join('')+(work.title.length>count?'…':'');
       const meta=svg('text',{y:radius+41,'text-anchor':'middle',class:'node-meta'});
@@ -454,26 +469,26 @@ function graphPane(data) {
     if(!shown.length) info.replaceChildren(note('当前条件下没有已核验关系。孤立节点不代表现实中没有引用或成果关联。'));
     else inspect(shown.includes(selected)?selected:shown[0]);
     const headers=['起点','关系','终点','关联成果年份','依据'];
-    const references=shown.map(e=>[nodes.get(e.from).title,e.label,nodes.get(e.to).title,e.node.year,
-      [e.row.source,e.row.identifier,e.row.evidence,e.row.evidenceUrl].filter(Boolean).join(' · ')]);
+    const references=shown.map(e=>[verbatim(nodes.get(e.from).title),e.label,verbatim(nodes.get(e.to).title),e.node.year,
+      verbatim([e.row.source,e.row.identifier,e.row.evidence,e.row.evidenceUrl].filter(Boolean).join(' · '))]);
     const works=[...active].map(id=>nodes.get(id)).sort((a,b)=>(a.year||9999)-(b.year||9999));
     const paths=[...citationPaths(false).values(),...citationPaths(true).values()];
     timeline.replaceChildren(...works.map(work=>{
       const li=node('li');
-      li.append(node('strong',work.year||'未知'),work.resource?node('span',work.title):link(work.title,detail(work.id,data.revision)));
+      li.append(node('strong',work.year||'未知'),work.resource?original(work.title):raw(link(work.title,detail(work.id,data.revision))));
       if(work.id===root.id) li.append(note('中心成果'));
       else for(const path of paths.filter(p=>p[0]===work.id||p.at(-1)===work.id)) {
         const route=note('已知引用路径 ');
         path.forEach((id,i)=>{
           if(i) route.append(' → ');
-          route.append(link(nodes.get(id).title,detail(id,data.revision)));
+          route.append(raw(link(nodes.get(id).title,detail(id,data.revision))));
         });
         li.append(route);
       }
       return li;
     }));
     links.replaceChildren(exportButton('关系证据-R'+data.revision,[
-      ['中心成果',root.id,root.title,'目录版本',data.revision,'数据集',dataset],
+      ['中心成果',root.id,verbatim(root.title),'目录版本',data.revision,'数据集',dataset],
       ['当前图谱批次',windowIndex+1,'总批次',frame.total,'方向',directions[dir],'年份',start||'不限',end||'不限','贡献者',who||'不限'],
       ...(root.type==='PAPER' ? [
         ['参考清单状态',data.referencesState,'已收录条目',data.referencesState==='UNKNOWN'?'未知':data.referenceEntries,
@@ -484,9 +499,9 @@ function graphPane(data) {
       ['目录版本','数据集','起点 ID','终点 ID',...headers,'原清单序号'],
       ...references.map((cells,i)=>[data.revision,dataset,shown[i].from,shown[i].to,...cells,shown[i].row.position]),
       ['当前批次最短引用路径','关系数'],...paths.map(path=>[path.join(' → '),path.length-1])
-    ]),table(headers,shown.map(edge=>[nodes.get(edge.from).title,button(edge.label,()=>{
+    ]),table(headers,shown.map(edge=>[original(nodes.get(edge.from).title),button(edge.label,()=>{
       inspect(edge);info.scrollIntoView({block:'center'});
-    }),edge.node.resource?edge.node.title:link(nodes.get(edge.to).title,detail(edge.to,data.revision)),edge.node.year||'未知',evidence(edge.row)])));
+    }),edge.node.resource?original(edge.node.title):raw(link(nodes.get(edge.to).title,detail(edge.to,data.revision))),edge.node.year||'未知',evidence(edge.row)])));
   }
   tools.addEventListener('change',()=>{windowIndex=0;selected=null;draw();});
   const chartActions=controls(button('放大',()=>zoomBy(.25)),button('缩小',()=>zoomBy(-.25)),button('还原',()=>zoomBy(0)),
@@ -503,7 +518,7 @@ function showWork(data) {
   const {work}=data;
   const top=panel(null,controls(link('返回成果',detail(work.id,data.revision)),
     link('最新目录',local({id:work.id,dataset})),link('提交关联','#submit')));
-  top.append(node('h2',work.title),note([workTypes[work.type],work.year||'年份未知','题录 R'+work.contentRevision,
+  top.append(raw(node('h2',work.title)),note([workTypes[work.type],work.year||'年份未知','题录 R'+work.contentRevision,
     work.lifecycleState==='RETRACTED'?'已撤回':''].filter(Boolean).join(' · ')));
   if(work.type==='PAPER') {
     const state={UNKNOWN:'参考清单未知',KNOWN_EMPTY:'参考清单已知为空',PARTIAL:'参考清单不完整',AVAILABLE:'已有参考清单'};
@@ -518,7 +533,7 @@ function showWork(data) {
       note('参考清单核验于 '+date(data.referencesCheckedAt)+' · 来源被引核验于 '+date(data.citationCheckedAt)));
     if(data.referencesEvidenceUrl) top.append(external(data.referencesSource||'参考清单来源',data.referencesEvidenceUrl));
     if(data.unmatched.length) top.append(disclosure('未匹配站内成果的参考条目（'+data.unmatched.length+'）',
-      table(['序号','标识或著录'],data.unmatched.map(row=>[row.position,row.identifier||row.title||row.citation]))));
+      table(['序号','标识或著录'],data.unmatched.map(row=>[row.position,original(row.identifier||row.title||row.citation||'—')]))));
   }
   if(work.type==='PROJECT') top.append(link('查看项目成果报告',local({view:'report',dataset,project:work.id,revision:data.revision})));
   content.append(top,graphPane(data),recordPane(data));
@@ -554,21 +569,21 @@ async function desk() {
     const check=node('input');check.type='checkbox';check.disabled=!allowed.length;
     check.addEventListener('change',sync);
     checks.push({row,check,allowed});
-    const title=node('label',null,'row-select');title.append(check,states[row.state]+' · '+kinds[row.kind]+' · '+row.label);
+    const title=node('label',null,'row-select');title.append(check,node('span',states[row.state]+' · '+kinds[row.kind]),' · ',original(row.label));
     item.append(title,note((row.mine?'我提交的':'授权审核')+' · 修订 '+row.version+' · 题录 R'+row.submittedRevision),
-      controls(link(row.title,detail(row.workId,null,row.simulated?'demo':'real'))));
+      controls(raw(link(row.title,detail(row.workId,null,row.simulated?'demo':'real')))));
     if(row.targetId) item.append(link('→ '+row.targetTitle,detail(row.targetId,null,row.simulated?'demo':'real')));
     if(row.resourceUrl) item.append(external('检查关联地址',row.resourceUrl));
     item.append(note([row.institutionName,row.versionDate,row.versionLabel,row.licenseText,access[row.accessState]].filter(Boolean).join(' · ')),
       evidence(row),disclosure('审核记录',table(['修订','操作者','操作','说明','目录','来源'],
-        row.history.map(h=>[h.version,h.actor,actions[h.action],h.reason,'R'+h.revision,external('证据',h.evidenceUrl)]))));
+        row.history.map(h=>[h.version,original(h.actor||'—'),actions[h.action],original(h.reason||'—'),'R'+h.revision,external('证据',h.evidenceUrl)]))));
     box.append(item);
   }
   if(data.items.length) box.append(form([review,required('处理说明或补件内容','reason',{type:'textarea',maxLength:1500}),urlField()],
     '处理所选记录',async fd=>{
       const items=checks.filter(c=>c.check.checked).map(({row})=>({id:row.id,version:row.version,...values(fd)}));
       if(!items.length) throw Error('请先勾选关联记录。');
-      if(!confirm('确认对 '+items.length+' 条记录执行“'+actions[fd.get('action')]+'”？核验和撤销将变更公开目录。')) return;
+      if(!confirm(ui('确认对 '+items.length+' 条记录执行“'+actions[fd.get('action')]+'”？核验和撤销将变更公开目录。'))) return;
       const result=await api('reviews',{items});
       feedback.replaceChildren(table(['申请','处理结果'],result.items.map(r=>[
         checks.find(c=>c.row.id===r.id).row.label,r.error||states[r.state]])),link('刷新列表',location.href));
@@ -603,14 +618,14 @@ async function requests() {
   for(const row of data.items) {
     const item=node('article',null,'item');
     item.append(note((row.incoming?'收到的请求':'我的请求')+' · '+date(row.createdAt)+' · '+outcomes[row.state]),
-      link(row.title,detail(row.workId,null,row.simulated?'demo':'real')));
+      raw(link(row.title,detail(row.workId,null,row.simulated?'demo':'real'))));
     if(row.responseUrl) item.append(external('查看授权链接',row.responseUrl));
     if(row.state==='OPEN') {
       const response=status();
       const fields=[required('操作','action',{options:row.incoming?{SHARE:'回应',DECLINE:'拒绝',BLOCK:'屏蔽该请求者',CLOSE:'关闭'}:{CLOSE:'撤回请求'}})];
       if(row.incoming) fields.push(field('授权链接（回应时必填）','url',{type:'url'}));
       item.append(form(fields,'确认',async fd=>{
-        if(fd.get('action')==='BLOCK'&&!confirm('确认屏蔽这位请求者后续的全文请求？')) return;
+        if(fd.get('action')==='BLOCK'&&!confirm(ui('确认屏蔽这位请求者后续的全文请求？'))) return;
         await api('requests/'+row.id,{...values(fd),version:row.version});
         location.reload();
       },response),response);
@@ -812,7 +827,7 @@ async function report() {
   const regionNames=w=>w.institutions.length?w.institutions.map(id=>regionName(institution(id).country)):['未知'];
   const authors=w=>w.authors.map(a=>a.name+(a.scholarId?'（'+a.scholarId+'）':'')).join('、');
   const rows=(subset,print=false)=>table(['成果名称','出版年','类型','署名机构','状态'],subset.map(w=>[
-    print?w.title+' · '+w.id+' · 题录 R'+w.contentRevision:link(w.title,detail(w.id,data.revision)),w.year||'未知',workTypes[w.type],orgNames(w).join('、')||'未知',w.lifecycleState==='RETRACTED'?'已撤回':'在录'
+    print?original(w.title+' · '+w.id+' · '+ui('题录 R'+w.contentRevision)):raw(link(w.title,detail(w.id,data.revision))),w.year||'未知',workTypes[w.type],orgNames(w).join('、')||'未知',w.lifecycleState==='RETRACTED'?'已撤回':'在录'
   ]));
   let subset=items,chosen='全部成果',page=0;
   function show() {
@@ -905,20 +920,21 @@ async function report() {
   show();content.append(panels,termBox,cooccurrence,regions,detailBox);
   {
     const xlsx=()=>[
-      ['研究报表',scopeText],['统计口径',rules],['筛选条件',active.toString()],['明细范围',chosen,'明细条数',subset.length],
+      ['研究报表',scopeText],['统计口径',rules],['筛选条件',verbatim(active.toString())],['明细范围',chosen,'明细条数',subset.length],
       ['关键词共现阈值',Math.max(1,Math.ceil(Number(threshold.lastElementChild.value)||1))],
       ['年份','全部成果','多机构署名','论文'],
       ...yearly.map(([year,rows])=>[year,rows.length,rows.filter(w=>w.institutions.length>1).length,rows.filter(w=>w.type==='PAPER').length]),
       ['月份','全部成果'],...monthly.map(([key,rows])=>[key,rows.length]),
       ['题名','作者','年份','类型','成果编号','题录版本','状态','署名机构','领域','地区','月份','原词','规范词','署名机构编号'],
-      ...subset.map(w=>[w.title,authors(w),w.year||'未知',workTypes[w.type],w.id,w.contentRevision,w.lifecycleState,orgNames(w).join('、'),
-        w.fields.join('、')||'未分类',[...new Set(regionNames(w))].join('、'),month(w),w.keywords.join('、'),
-        keywords.get(w.id).join('、'),w.institutions.join('、')])
+      ...subset.map(w=>[verbatim(w.title),verbatim(authors(w)),w.year||'未知',workTypes[w.type],w.id,w.contentRevision,w.lifecycleState,verbatim(orgNames(w).join('、')),
+        w.fields.length?verbatim(w.fields.join('、')):'未分类',[...new Set(regionNames(w))].map(ui).join('、'),month(w),verbatim(w.keywords.join('、')),
+        verbatim(keywords.get(w.id).join('、')),w.institutions.join('、')])
     ];
     const print=button('打印 / PDF',()=>{
       const printable=panel(scopeText,note(rules),note('筛选条件 '+active.toString()),node('h2','年度汇总'),timeline.cloneNode(true),
         node('h2','明细 · '+chosen+' · '+subset.length+' 项'),rows(subset,true));
       printable.classList.add('print-only');content.append(printable);
+      window.localizeTree?.(printable);
       window.print();printable.remove();
     });
     overview.append(controls(exportButton('研究报表-R'+data.revision,xlsx),print,note('导出当前明细和完整年度汇总。选择打印机中的“另存为 PDF”保存报告。')));

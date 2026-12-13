@@ -81,9 +81,12 @@
       next.disabled=index===cards.length-1;
       count.textContent=(index+1)+' / '+cards.length;
       full.href=card.querySelector('.result-link').href;
-      const copy=card.querySelector('.card-info').cloneNode(true);
-      copy.querySelectorAll('input,a,button').forEach(node=>node.remove());
+      const copy=el('div','card-info');
+      for (const source of card.querySelectorAll('.card-info > span')) {
+        copy.append(el('span',source.className,window.uiSource?.(source)??source.textContent));
+      }
       const heading=el('h3',null,card.querySelector('.result-link').textContent);
+      heading.translate=false;
       const details=el('div');
       details.append(el('p','loading-state','正在读取题录…'));
       body.replaceChildren(copy,heading,el('p','result-meta',card.querySelector('.result-meta')?.textContent),details);
@@ -97,10 +100,13 @@
         const keywords=work.details?.keywords;
         if(Array.isArray(keywords)) {
           const terms=el('div','preview-terms');
+          terms.translate=false;
           for(const s of keywords.filter(k=>typeof k==='string').slice(0,10)) terms.append(el('span',null,s));
           if(terms.childElementCount) details.append(terms);
         }
-        details.append(el('h4',null,'摘要'),el('p','preview-abstract',work.abstractText || '当前来源未提供摘要。'));
+        const abstract=el('p','preview-abstract',work.abstractText || '当前来源未提供摘要。');
+        if(work.abstractText)abstract.translate=false;
+        details.append(el('h4',null,'摘要'),abstract);
         const toolsRow=el('div','record-tools');
         toolsRow.append(tools.cite(work));
         if (work.type==='PAPER') pdfActions(work,toolsRow);
@@ -119,7 +125,7 @@
     window.CatalogSelection.sync(data,state);
     if (!data.items.length) {
       if (data.dataset !== 'demo' && !state.has('q') && !state.has('type') && !state.has('topic') && !state.has('page')
-            && results.querySelector('.empty-state h3')?.textContent === '暂无已发布成果') {
+            && results.querySelector('.empty-state[data-unpublished]')) {
         results.querySelector('.empty-state').append(' ', route('浏览演示数据',new URLSearchParams({dataset:'demo'}),'page-link'));
       }
       return;
@@ -238,7 +244,9 @@
           params.set('work',row.id);
           params.set('revision',work.revision);
           const meta = [row.lifecycleState === 'RETRACTED' && '已撤回',row.year,row.venue,row.reason].filter(Boolean).join(' · ');
-          item.append(route(row.title,params));
+          const paper=route(row.title,params);
+          paper.translate=false;
+          item.append(paper);
           if (meta) item.append(el('p','result-meta',meta));
           list.append(item);
         }

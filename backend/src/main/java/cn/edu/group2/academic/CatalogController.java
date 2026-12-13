@@ -50,10 +50,10 @@ public class CatalogController {
         boolean quick=SearchCriteria.bool(parameters,"quick",false);
         filters.remove("preferExact");
         filters.remove("quick");
-        var query=catalog.requestQuery(filters);
-        SearchTrace.mark("validate");
-        Map<String,Object> result=null;
-        if(quick) {
+        var page=catalog.requestPage(filters,preferred,quick);
+        var query=page.query();
+        Map<String,Object> result=page.hit();
+        if(quick && result==null) {
             try {result=catalog.quickSearch(query,preferred);}
             catch(QueryTimeoutException ex) {
                 if(!progress) throw ex;

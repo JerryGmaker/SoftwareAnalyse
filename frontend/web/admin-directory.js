@@ -1,4 +1,4 @@
-import {node, field, button, form, controls, facts, disclosure, link, params, identifier as id} from './ui.js';
+import {original,node, field, button, form, controls, facts, disclosure, link, params, identifier as id} from './ui.js';
 import {listView, open, post, json, uniqueRequest, reasonField, evidenceField} from './admin-list.js';
 import {mountMerge} from './admin-governance.js';
 
@@ -11,7 +11,7 @@ export function mountInstitutions(host,view) {
     async show(out,row,reload) {
       const institution = await view.api('/api/institutions/' + id(row.id));
       const path = '/api/admin/institutions/' + id(institution.id);
-      out.append(node('h3',institution.name),disclosure('现行登记及重复候选',json(institution)),link('打开公开机构资料','directory.html?' + params({view:'institution',id:institution.id})));
+      out.append(original(node('h3',institution.name)),disclosure('现行登记及重复候选',json(institution)),link('打开公开机构资料','directory.html?' + params({view:'institution',id:institution.id})));
       const history = node('div');
       out.append(button('查看历史',open(view,async () => history.replaceChildren(json(await view.api(path + '/history'))))),history);
       institutionForm(out,view,institution,async updated => {

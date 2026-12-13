@@ -92,6 +92,42 @@ public class CatalogService {
         return query(SearchCriteria.scalar(parameters,"q",""),SearchCriteria.from(parameters),SearchCriteria.integer(parameters,"from",null),SearchCriteria.integer(parameters,"to",null),SearchCriteria.scalar(parameters,"dataset","real"),SearchCriteria.scalar(parameters,"sort","relevance"),SearchCriteria.integer(parameters,"page",0),SearchCriteria.integer(parameters,"size",10),SearchCriteria.revision(parameters)).withoutRetracted(SearchCriteria.bool(parameters,"excludeRetracted",false));
     }
     private static String single(List<String> values) {return values.size()==1?values.getFirst():"";}
+    record RequestedPage(Query query,Map<String,Object> hit) {}
+
+    // Resolve the revision even for a cache hit. Never accept a previously resolved Query
+    // here: old releases can expire or be reclaimed between requests.
+    RequestedPage requestPage(org.springframework.util.MultiValueMap<String,String> filters,
+                              boolean preferred,boolean quick) {
+        var query=requestQuery(filters);
+        SearchTrace.mark("validate");
+        var snapshot=cachedSnapshot(query,preferred,quick);
+        return new RequestedPage(query,snapshot==null?null:withCurrentConflicts(query,snapshot));
+    }
+
+    private static boolean usesExactLookup(Query query) {
+        return !query.q().isBlank() && query.criteria().variants().isEmpty()
+            && FederatedPaperSearch.requestedArxivId(query.q()).isEmpty();
+    }
+
+    // Only reuse completed public snapshots. Preserve quick/async/exact precedence.
+    // In particular an absent exact entry is not evidence that there is no exact hit.
+    private Map<String,Object> cachedSnapshot(Query query,boolean preferred,boolean quick) {
+        var request=new SearchRequest(query,preferred);
+        if(quick) {
+            var found=quickCache.getIfPresent(request);
+            if(found==null) return null;
+            if(found.isPresent()) return found.get();
+        }
+        var background=backgroundSearches.getIfPresent(request);
+        if(background!=null) return background;
+        if(pendingSearches.contains(request)||failedSearches.getIfPresent(request)!=null) return null;
+        if(preferred && usesExactLookup(query)) {
+            var exact=exactCache.getIfPresent(query);
+            if(exact==null) return null;
+            if(exact.isPresent()) return exact.get();
+        }
+        return searchCache.getIfPresent(query);
+    }
     record Filter(String sql,List<Object> args) {}
     private record Keywords(List<String> terms,List<SearchExpansion.Alternative> alternatives,String arxiv) {
         static Keywords from(Query query) {
@@ -360,10 +396,10 @@ public class CatalogService {
     public Map<String,Object> search(Query q) {requireAvailable(q);return withCurrentConflicts(q,searchCache.get(q,this::loadSearch));}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Map<String,Object> searchPreferredExact(Query q) {
-        if(q.q().isBlank()||!q.criteria().variants().isEmpty()||!FederatedPaperSearch.requestedArxivId(q.q()).isEmpty()) return search(q);
+        if(!usesExactLookup(q)) return search(q);
         requireAvailable(q);
         var match=exactTitleOrIdentifier(q);
-        return match==null?search(q):withCurrentConflicts(q,match);
+        return withCurrentConflicts(q,match==null?searchCache.get(q,this::loadSearch):match);
     }
     private static Query withoutKeywords(Query q) {
         return new Query("",q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),q.sort(),q.page(),q.size(),q.revision(),q.excludeRetracted(),q.criteria());
