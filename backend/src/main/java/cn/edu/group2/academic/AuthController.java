@@ -20,8 +20,9 @@ public class AuthController {
     record Login(@NotBlank @Size(max=80) String username,@NotBlank @Size(max=128) String password,Boolean remember) {}
     record Register(@NotBlank @Size(max=80) String username,@NotBlank @Size(max=128) String password,@NotBlank @Size(max=100) String displayName) {}
     @PostMapping("/login") Object login(@Valid @RequestBody Login body,
-            @CookieValue(name=REMEMBER_COOKIE,required=false) String previous,HttpServletResponse response) {
-        var login=auth.login(body.username(),body.password(),Boolean.TRUE.equals(body.remember()),previous);
+            @CookieValue(name=REMEMBER_COOKIE,required=false) String previous,HttpServletResponse response,HttpServletRequest request) {
+        String device=java.util.Objects.toString(request.getHeader("User-Agent"),"").replaceAll("[\\p{Cntrl}]","");
+        var login=auth.login(body.username(),body.password(),Boolean.TRUE.equals(body.remember()),previous,device.substring(0,Math.min(180,device.length())));
         if(login.rememberToken()!=null||previous!=null) rememberCookie(response,login.rememberToken());
         return login.session();
     }

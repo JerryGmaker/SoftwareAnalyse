@@ -331,6 +331,15 @@ window.AcademicInsights = Object.freeze({
         }
       }
       statistics.replaceChildren(grid);
+      if (data.metrics?.total) {
+        const scope = new URLSearchParams(location.search);
+        for (const name of ['page','size','view','complete','work','keyword']) scope.delete(name);
+        scope.set('view','report');
+        scope.set('revision',data.revision);
+        const reports = el('a','page-link insights-report','趋势、合作与机构报表');
+        reports.href = 'relations.html?' + scope;
+        statistics.append(reports);
+      }
       if (data.metrics?.total === 0) {
         statistics.append(notice('暂无可统计的成果', '当前目录版本和筛选条件下没有已发布成果。'));
         return;
@@ -433,6 +442,33 @@ window.AcademicInsights = Object.freeze({
       return nav;
     }
 
+    async function displayNotices(work,context,header) {
+      const block=el('div','research-notices');
+      const retracted=work.lifecycleState==='RETRACTED';
+      if(retracted) block.append(el('p','','该论文已撤回，引用前请核对出版方的正式通知。'));
+      header.append(block);
+      try {
+        const response=await fetch('/api/research/notices/'+encodeURIComponent(work.id)+'?'+new URLSearchParams(context));
+        if(!response.ok) throw Error();
+        const result=await response.json();
+        if(!header.isConnected) return;
+        for(const item of result.items||[]) {
+          const notice=el('article');
+          notice.append(el('strong','',(item.kind==='RETRACTION'?'撤稿通知':'更正通知')+' · '+item.versionDate),
+            el('p','',item.evidence),externalLink('查看核验依据',item.evidenceUrl));
+          if(item.targetId) {
+            const local=el('a','','查看关联记录');
+            local.href='./?'+new URLSearchParams({...context,work:item.targetId});
+            notice.append(local);
+          }
+          if(item.resourceUrl&&item.resourceUrl!==item.evidenceUrl) notice.append(externalLink('打开原始通知',item.resourceUrl));
+          block.append(notice);
+        }
+      } catch {
+        if(retracted) block.append(el('p','','暂时无法读取公开通知，请核对来源或稍后重试。'));
+      }
+    }
+
     function renderDetail(work) {
       const header = el('header', 'detail-header');
       const badge = el('span', 'result-type', types[work.type] || '成果');
@@ -454,6 +490,19 @@ window.AcademicInsights = Object.freeze({
       const main = el('article','detail-main');
       const side = el('aside','detail-side');
       const maintain = el('div','detail-maintain');
+      const context={dataset:work.simulated?'demo':'real',revision:work.revision};
+      const links=el('div','research-links');
+      const relations=el('a','page-link',work.type==='PAPER'?'引用图谱与复现资源':'成果关联图');
+      relations.href='relations.html?'+new URLSearchParams({...context,id:work.id});
+      links.append(relations);
+      if (work.type==='PAPER') {
+        const study=el('a','page-link','研读');
+        study.href='study.html?'+new URLSearchParams({...context,ids:work.id});
+        links.append(study);
+      }
+      const propose=el('a','page-link','提交关联');
+      propose.href=relations.href+'#submit';
+      maintain.append(propose);
       maintain.append(directoryLink('反馈成果资料',{view:'feedback',kind:'WORK',id:work.id}));
       for (const [kind, label] of [['OUTCOME', '认领本人贡献'], ['CORRECTION', '申请题录纠错']]) {
         const link = el('a', 'page-link', label);
@@ -461,6 +510,7 @@ window.AcademicInsights = Object.freeze({
         maintain.append(link);
       }
       detail.replaceChildren(actions,header);
+      if (work.type==='PAPER') displayNotices(work,context,header);
       if (work.abstractText || work.type === 'PAPER') detail.append(readingTools(work));
       detail.append(main,side);
       const facts = el('dl', 'detail-facts');
@@ -520,6 +570,7 @@ window.AcademicInsights = Object.freeze({
         return box;
       }
       section('题录信息', facts, side, 'page');
+      side.prepend(links);
       if (work.abstractText) section('摘要', el('p','detail-abstract',work.abstractText), main, 'abstract')
         .classList.add('detail-summary');
       if (work.type === 'PAPER') {
@@ -533,6 +584,7 @@ window.AcademicInsights = Object.freeze({
           AVAILABLE: `共 ${references.length} 条。`
         };
         const referenceMeta = el('p', 'result-meta', status[access.referencesState] || status.UNKNOWN);
+        if (access.referencesCheckedAt) referenceMeta.append(' 核验时间 ' + new Date(access.referencesCheckedAt).toLocaleDateString('zh-CN') + '。');
         if (access.referencesEvidenceUrl) referenceMeta.append(' ', externalLink(access.referencesSource || '参考文献来源', access.referencesEvidenceUrl));
         body.append(referenceMeta);
         if (references.length) {

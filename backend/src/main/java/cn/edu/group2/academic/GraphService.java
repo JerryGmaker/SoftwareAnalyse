@@ -31,6 +31,30 @@ public class GraphService {
         var edges=db.rows("SELECT a.scholar_id AS source,b.scholar_id AS target,COUNT(DISTINCT w.id) AS weight FROM work_revision w JOIN contributor_revision a ON a.work_id=w.id AND a.revision=w.revision JOIN contributor_revision b ON b.work_id=w.id AND b.revision=w.revision AND a.scholar_id<b.scholar_id WHERE "+f.sql()+" AND "+visible("a",q.revision())+" AND "+visible("b",q.revision())+" GROUP BY a.scholar_id,b.scholar_id ORDER BY a.scholar_id,b.scholar_id LIMIT 10001",args);
         if(edges.size()>10000) throw new ApiException(422,"GRAPH_LIMIT","当前范围超过10,000条边，未完成共著图计算，请缩小范围");
         var profiles=new HashMap<String,Map<String,Object>>();for(var node:nodes) decorate(node,q.revision(),profiles);
+        // Keep the current profile for older clients. Network grouping uses only the
+        // contributor's actual affiliations on the selected edition of each paper.
+        var signature=new TreeMap<String,Map<String,String>>();
+        for(String source:List.of("c.institution_id","a.institution_id")) {
+            String join=source.startsWith("c.")?"":" JOIN contributor_affiliation_revision a ON "+
+                "a.work_id=c.work_id AND a.revision=c.revision AND a.position=c.position ";
+            var rows=db.rows("SELECT DISTINCT c.scholar_id,"+source+" AS unit_id FROM work_revision w "+
+                "JOIN contributor_revision c ON c.work_id=w.id AND c.revision=w.revision "+join+
+                " WHERE "+f.sql()+" AND c.scholar_id IS NOT NULL AND "+source+" IS NOT NULL",args);
+            for(var row:rows) {
+                String id=row.get("unitId").toString();
+                try {
+                    var profile=profiles.computeIfAbsent(id,key->institutions.profile(key,q.revision()));
+                    String canonical=profile.get("canonicalId").toString();
+                    var current=profiles.computeIfAbsent(canonical,key->institutions.profile(key,q.revision()));
+                    signature.computeIfAbsent(row.get("scholarId").toString(),k->new TreeMap<>())
+                        .put(canonical,current.get("name").toString());
+                } catch(ApiException ex) {
+                    // An absent historical registration must not substitute the person's current employer.
+                    if(ex.status!=404) throw ex;
+                }
+            }
+        }
+        for(var node:nodes) node.put("signatureInstitutions",signature.getOrDefault(node.get("id").toString(),Map.of()));
         var connected=new HashSet<String>();for(var edge:edges) {connected.add(edge.get("source").toString());connected.add(edge.get("target").toString());}
         long total=db.count("SELECT COUNT(*) FROM work_revision w WHERE "+f.sql(),args);
         var contributions=db.one("SELECT COUNT(*) AS contributions,COALESCE(SUM(CASE WHEN "+visible("c",q.revision())+" THEN 0 ELSE 1 END),0) AS unidentified_contributions FROM work_revision w JOIN contributor_revision c ON c.work_id=w.id AND c.revision=w.revision WHERE "+f.sql(),args);
@@ -39,6 +63,17 @@ public class GraphService {
         return new Snapshot(nodes,edges,metrics);
     }
     private Snapshot graph(CatalogService.Query q) {return graphs.get(scope(q),this::snapshot);}
+    private Snapshot graph(CatalogService.Query q,int minimum) {
+        if(minimum<1) throw ApiException.bad("合作次数至少为 1");
+        var all=graph(q);
+        if(minimum==1) return all;
+        var edges=all.edges.stream().filter(edge->((Number)edge.get("weight")).longValue()>=minimum).toList();
+        var linked=new HashSet<Object>();
+        for(var edge:edges) {linked.add(edge.get("source"));linked.add(edge.get("target"));}
+        var metrics=new LinkedHashMap<>(all.metrics);
+        metrics.put("edges",edges.size());metrics.put("isolatedNodes",all.nodes.size()-linked.size());metrics.put("minWeight",minimum);
+        return new Snapshot(all.nodes,edges,metrics);
+    }
     private void decorate(Map<String,Object> node,long revision,Map<String,Map<String,Object>> profiles) {
         String raw=Objects.toString(node.get("institutionId"),"");if(raw.isBlank()) return;
         String canonical=institutions.canonical(raw,revision);node.put("rawInstitutionId",raw);node.put("institutionId",canonical);node.put("canonicalInstitutionId",canonical);
@@ -55,13 +90,21 @@ public class GraphService {
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object network(CatalogService.Query q) {
+        return network(q,1);
+    }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Object network(CatalogService.Query q,int minimum) {
         catalog.requireAvailable(q);
-        var snapshot=graph(q);var result=context(q,snapshot);result.put("nodes",snapshot.nodes());result.put("edges",snapshot.edges());return result;
+        var snapshot=graph(q,minimum);var result=context(q,snapshot);result.put("nodes",snapshot.nodes());result.put("edges",snapshot.edges());return result;
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Object path(String start,String end,CatalogService.Query q) {
+        return path(start,end,q,1);
+    }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Object path(String start,String end,CatalogService.Query q,int minimum) {
         catalog.requireAvailable(q);
-        endpoint(start,q);endpoint(end,q);var snapshot=graph(q);var adjacency=new TreeMap<String,SortedSet<String>>();var weights=new HashMap<Pair,Map<String,Object>>();
+        endpoint(start,q);endpoint(end,q);var snapshot=graph(q,minimum);var adjacency=new TreeMap<String,SortedSet<String>>();var weights=new HashMap<Pair,Map<String,Object>>();
         for(var node:snapshot.nodes()) adjacency.put(node.get("id").toString(),new TreeSet<>());
         for(var edge:snapshot.edges()) {String a=edge.get("source").toString(),b=edge.get("target").toString();adjacency.get(a).add(b);adjacency.get(b).add(a);weights.put(Pair.of(a,b),edge);}
         var parent=new HashMap<String,String>();var depth=new HashMap<String,Integer>();var ways=new HashMap<String,Integer>();var queue=new ArrayDeque<String>();
@@ -116,12 +159,21 @@ public class GraphService {
 class GraphController {
     private final GraphService graph;private final CatalogService catalog;
     GraphController(GraphService graph,CatalogService catalog) {this.graph=graph;this.catalog=catalog;}
-    @GetMapping("/api/graph") Object network(@RequestParam MultiValueMap<String,String> parameters) {return graph.network(catalog.requestQuery(parameters));}
+    @GetMapping("/api/graph") Object network(@RequestParam MultiValueMap<String,String> parameters) {
+        var criteria=new LinkedMultiValueMap<>(parameters);criteria.remove("minWeight");
+        return graph.network(catalog.requestQuery(criteria),SearchCriteria.integer(parameters,"minWeight",1));
+    }
     @GetMapping("/api/graph/path") Object path(@RequestParam MultiValueMap<String,String> parameters) {
-        String start=SearchCriteria.scalar(parameters,"start",""),end=SearchCriteria.scalar(parameters,"end","");var criteria=new LinkedMultiValueMap<>(parameters);criteria.remove("start");criteria.remove("end");return graph.path(start,end,catalog.requestQuery(criteria));
+        String start=SearchCriteria.scalar(parameters,"start",""),end=SearchCriteria.scalar(parameters,"end","");var criteria=new LinkedMultiValueMap<>(parameters);criteria.remove("start");criteria.remove("end");criteria.remove("minWeight");return graph.path(start,end,catalog.requestQuery(criteria),SearchCriteria.integer(parameters,"minWeight",1));
     }
     @GetMapping("/api/graph/evidence") Object evidence(@RequestParam MultiValueMap<String,String> parameters) {
-        String source=SearchCriteria.scalar(parameters,"source",""),target=SearchCriteria.scalar(parameters,"target","");int page=SearchCriteria.integer(parameters,"page",0);if(page<0) throw ApiException.bad("证据页码不能为负数");var criteria=new LinkedMultiValueMap<>(parameters);criteria.remove("source");criteria.remove("target");criteria.set("page","0");var q=catalog.requestQuery(criteria);
-        return graph.evidence(source,target,new CatalogService.Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),q.sort(),page,q.size(),q.revision(),q.excludeRetracted(),q.criteria()));
+        String source=SearchCriteria.scalar(parameters,"source",""),target=SearchCriteria.scalar(parameters,"target","");int page=SearchCriteria.integer(parameters,"page",0);if(page<0) throw ApiException.bad("证据页码不能为负数");var criteria=new LinkedMultiValueMap<>(parameters);criteria.remove("source");criteria.remove("target");criteria.remove("minWeight");criteria.set("page","0");var q=catalog.requestQuery(criteria);
+        var data=graph.evidence(source,target,new CatalogService.Query(q.q(),q.type(),q.scholar(),q.institution(),q.field(),q.from(),q.to(),q.dataset(),q.sort(),page,q.size(),q.revision(),q.excludeRetracted(),q.criteria()));
+        if(parameters.containsKey("minWeight")) {
+            int minimum=SearchCriteria.integer(parameters,"minWeight",1);
+            if(minimum<1) throw ApiException.bad("合作次数至少为 1");
+            if(((Number)data.get("total")).longValue()<minimum) throw ApiException.notFound();
+        }
+        return data;
     }
 }

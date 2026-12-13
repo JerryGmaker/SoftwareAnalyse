@@ -35,7 +35,13 @@ class OpenAlexHttpTransport implements OpenAlexTransport {
             return !seen.contains("cursor")||!seen.contains("page")&&seen.containsAll(Set.of("filter","per_page"));
         } catch(IllegalArgumentException ex) {return false;}
     }
+    @org.springframework.beans.factory.annotation.Autowired
+    private PlatformMeasurements metrics;
     public Response get(URI uri,Map<String,String> headers) {
+        return metrics==null?fetch(uri,headers):
+            metrics.measure(PlatformMeasurements.Kind.OPENALEX,()->fetch(uri,headers),Response::status);
+    }
+    private Response fetch(URI uri,Map<String,String> headers) {
         if(!allows(uri)) throw new CrawlFailure("UNREGISTERED_ENDPOINT","OpenAlex地址或参数未登记",false);
         var request=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET();headers.forEach(request::header);
         var pending=client.sendAsync(request.build(),info->new LimitedBody());

@@ -75,6 +75,50 @@ public class PaperConnectionsController {
         return keys;
     }
 
+    // An incoming edge can appear even if the target paper has no revision in this release.
+    // Compare the citing paper against its previous version to suppress title-only updates.
+    List<String> newCitations(String id,long release,boolean simulated) {
+        String target=identities.resolve(id,release);
+        var rows=db.rows("""
+            SELECT doi FROM work_revision WHERE id=? AND simulated=? AND type='PAPER' AND lifecycle_state<>'DELETED'
+            AND revision<=? AND (valid_to IS NULL OR valid_to>?)
+            """,target,simulated,release,release);
+        if (rows.isEmpty()) return List.of();
+        var paper=new Paper(target,release,release,simulated,Objects.toString(rows.getFirst().get("doi"),""),"");
+        var keys=referenceKeys(paper);
+        if (keys.isEmpty()) return List.of();
+        var args=paper.scope();
+        args.add(release);
+        String sql="""
+            SELECT w.id,w.details_json,prior.details_json AS previous_details
+            FROM work_revision w LEFT JOIN work_revision prior ON prior.id=w.id AND prior.valid_to=w.revision
+              AND prior.lifecycle_state<>'DELETED'
+            WHERE w.lifecycle_state='ACTIVE' AND w.details_json LIKE '%"references"%' AND
+            """+VISIBLE+" AND w.revision=?";
+        if (postgres) {
+            sql+=" AND academic_reference_keys(w.details_json) && ARRAY["+marks(keys)+"]::text[]";
+            args.addAll(keys);
+        }
+        return db.jdbc.query(sql,(ResultSetExtractor<List<String>>) rs -> {
+            var result=new ArrayList<String>();
+            while (rs.next()) {
+                if (cites(rs.getString("details_json"),keys)&&!cites(rs.getString("previous_details"),keys))
+                    result.add(rs.getString("id"));
+            }
+            return result;
+        },args.toArray());
+    }
+
+    private boolean cites(String details,Set<String> keys) {
+        if (details==null) return false;
+        for (var ref:json.readTree(details).path("paperAccess").path("references")) {
+            String doi=ref.path("doi").asText("").strip();
+            if (keys.contains(doi.isEmpty()?"o:"+ref.path("openAlexId").asText("").strip():"d:"+ImportService.normalizeDoi(doi)))
+                return true;
+        }
+        return false;
+    }
+
     private List<Map<String,Object>> citing(Paper paper) {
         Set<String> keys = referenceKeys(paper);
         if (keys.isEmpty()) return List.of();
@@ -108,6 +152,55 @@ public class PaperConnectionsController {
                 }
                 return result;
             }, paper.scope().toArray());
+    }
+
+    // The graph and its exported table must point to a concrete entry of the citing paper.
+    // Do not infer edges from titles, similar papers, author overlap or external citation counts.
+    Map<String,Object> evidence(Map<String,Object> work,long release,int page) {
+        var paper=new Paper(work.get("id").toString(),release,((Number)work.get("contentRevision")).longValue(),
+            Boolean.TRUE.equals(work.get("simulated")),Objects.toString(work.get("doi"),""),"");
+        var keys=referenceKeys(paper);
+        if(keys.isEmpty()) return Map.of("total",0,"items",List.of(),"matchable",false);
+        var args=paper.scope();
+        String sql="SELECT w.id,w.title,w.year,w.lifecycle_state,w.revision,w.details_json " + CITING;
+        long count=0;
+        if(postgres) {
+            String indexed=CITING+" AND academic_reference_keys(w.details_json) && ARRAY["+marks(keys)+"]::text[]";
+            args.addAll(keys);
+            count=db.count("SELECT COUNT(*) "+indexed,args.toArray());
+            sql="SELECT w.id,w.title,w.year,w.lifecycle_state,w.revision,w.details_json "+indexed;
+            args.add(page*20);
+        }
+        final long indexedCount=count;
+        return db.jdbc.query(sql+RECENT+(postgres?" LIMIT 20 OFFSET ?":""),
+            (ResultSetExtractor<Map<String,Object>>) rs -> {
+                var result=new ArrayList<Map<String,Object>>();
+                int matched=0;
+                while(rs.next()) {
+                    var data=json.readTree(rs.getString("details_json")).path("paperAccess");
+                    int number=0;
+                    for(var ref:data.path("references")) {
+                        number++;
+                        String doi=ref.path("doi").asText("").strip();
+                        String key=doi.isEmpty()?"o:"+ref.path("openAlexId").asText("").strip():"d:"+ImportService.normalizeDoi(doi);
+                        if(!keys.contains(key)) continue;
+                        if(!postgres && (++matched<=page*20 || result.size()==20)) break;
+                        var row=new LinkedHashMap<String,Object>();
+                        row.put("id",rs.getString("id"));
+                        row.put("title",rs.getString("title"));
+                        row.put("year",rs.getObject("year"));
+                        row.put("contentRevision",rs.getLong("revision"));
+                        row.put("lifecycleState",rs.getString("lifecycle_state"));
+                        row.put("identifier",key.substring(2));
+                        row.put("source",data.path("referencesSource").asText(""));
+                        row.put("evidenceUrl",data.path("referencesEvidenceUrl").asText(""));
+                        row.put("position",number);
+                        result.add(row);
+                        break;
+                    }
+                }
+                return Map.of("items",result,"total",postgres?indexedCount:matched,"matchable",true);
+            },args.toArray());
     }
 
     private static String marks(Collection<?> values) {

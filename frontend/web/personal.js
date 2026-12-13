@@ -34,7 +34,8 @@ export function deskIcon(name) {
   svg.setAttribute('viewBox','0 0 24 24');
   svg.setAttribute('aria-hidden','true');
   const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('d',symbols[name]);
+  const shared = {lab:'folder',compare:'statistics',subscriptions:'search',resume:'badge',privacy:'lock'};
+  path.setAttribute('d',symbols[shared[name] || name]);
   svg.append(path);
   return svg;
 }
@@ -341,7 +342,7 @@ export function mountLibrary(host, {request, section}) {
             labels.classList.add('library-labels');
             labels.prepend(deskIcon('folder'));
             information.append(labels);
-            if (item.id) actions.append(favoriteEditor(item,status,post));
+            if (item.id) actions.append(link('笔记与计划','#lab/'+encodeURIComponent(item.entryId)),favoriteEditor(item,status,post));
           } else if (item.id) {
             information.append(progressMeter(item.progress));
             actions.append(progressEditor(item,status,post));

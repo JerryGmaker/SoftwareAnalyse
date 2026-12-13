@@ -30,14 +30,14 @@ public class AuthService {
     public Actor require(HttpServletRequest request) {
         String session=bearerHash(request);
         if(session==null) throw unauthorized();
-        var rows=db.rows("SELECT u.id,u.username,u.display_name,u.role FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?",session,Db.now());
+        var rows=db.rows("SELECT u.id,u.username,u.display_name,u.role FROM auth_session s JOIN app_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.closed_at IS NULL",session,Db.now());
         if(rows.isEmpty()) throw unauthorized();
         return actor(rows.getFirst());
     }
     private static Actor actor(Map<String,Object> u) {
         return new Actor(u.get("id").toString(),u.get("username").toString(),u.get("displayName").toString(),u.get("role").toString());
     }
-    private static String bearerHash(HttpServletRequest request) {
+    static String bearerHash(HttpServletRequest request) {
         String header=request.getHeader("Authorization");
         return header!=null&&header.startsWith("Bearer ")&&header.length()<=200?hash(header.substring(7)):null;
     }
@@ -60,9 +60,13 @@ public class AuthService {
     record LoginSession(Map<String,Object> session,String rememberToken) {}
     @Transactional
     public LoginSession login(String username,String password,boolean remember,String previousRememberToken) {
+        return login(username,password,remember,previousRememberToken,"");
+    }
+    @Transactional
+    public LoginSession login(String username,String password,boolean remember,String previousRememberToken,String device) {
         enterPasswordSlot();
         try {
-            var users=db.rows("SELECT * FROM app_user WHERE username=?",username.toLowerCase(Locale.ROOT));
+            var users=db.rows("SELECT * FROM app_user WHERE username=? AND closed_at IS NULL FOR UPDATE",username.toLowerCase(Locale.ROOT));
             boolean valid=encoder.matches(password,users.isEmpty()?dummyHash:users.getFirst().get("passwordHash").toString());
             if(users.isEmpty()||!valid) throw new ApiException(401,"INVALID_CREDENTIALS","账号或密码不正确");
             var actor=actor(users.getFirst());
@@ -72,8 +76,8 @@ public class AuthService {
             if(previous!=null) db.update("DELETE FROM auth_session WHERE token_hash=?",previous);
             String remembered=remember?newToken():null;
             String parent=rememberHash(remembered);
-            if(parent!=null) db.update("INSERT INTO auth_session(token_hash,user_id,expires_at) VALUES(?,?,?)",parent,actor.id(),now+REMEMBER_FOR.toMillis());
-            return new LoginSession(issue(actor,now+SESSION_MILLIS,parent),remembered);
+            if(parent!=null) db.update("INSERT INTO auth_session(token_hash,user_id,expires_at,device,issued_at) VALUES(?,?,?,?,?)",parent,actor.id(),now+REMEMBER_FOR.toMillis(),device,now);
+            return new LoginSession(issue(actor,now+SESSION_MILLIS,parent,device),remembered);
         } finally { passwordSlots.release(); }
     }
     @Transactional
@@ -81,21 +85,37 @@ public class AuthService {
         String parent=rememberHash(rememberToken);
         if(parent==null) throw unauthorized();
         long now=Db.now();
-        var matches=db.rows("SELECT user_id,expires_at FROM auth_session WHERE token_hash=? AND expires_at>? FOR UPDATE",parent,now);
+        var matches=db.rows("SELECT user_id,expires_at,device FROM auth_session WHERE token_hash=? AND expires_at>? FOR UPDATE",parent,now);
         if(matches.isEmpty()) throw unauthorized();
         var remembered=matches.getFirst();
         var actor=actor(db.one("SELECT id,username,display_name,role FROM app_user WHERE id=?",remembered.get("userId")));
         db.update("DELETE FROM auth_session WHERE remember_token_hash=? AND expires_at<=?",parent,now);
-        return issue(actor,Math.min(now+SESSION_MILLIS,((Number)remembered.get("expiresAt")).longValue()),parent);
+        return issue(actor,Math.min(now+SESSION_MILLIS,((Number)remembered.get("expiresAt")).longValue()),parent,remembered.get("device").toString());
     }
-    private Map<String,Object> issue(Actor actor,long expiry,String parent) {
+    private Map<String,Object> issue(Actor actor,long expiry,String parent,String device) {
         String token=newToken();
-        db.update("INSERT INTO auth_session(token_hash,user_id,expires_at,remember_token_hash) VALUES(?,?,?,?)",hash(token),actor.id(),expiry,parent);
+        db.update("INSERT INTO auth_session(token_hash,user_id,expires_at,remember_token_hash,device,issued_at) VALUES(?,?,?,?,?,?)",hash(token),actor.id(),expiry,parent,device,Db.now());
         return Map.of("token",token,"expiresAt",expiry,"user",profile(actor));
     }
-    private String newToken() {
+    String newToken() {
         byte[] bytes=new byte[32];random.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+    void verifyPassword(String user,String password) {
+        enterPasswordSlot();
+        try {
+            String stored=db.one("SELECT password_hash FROM app_user WHERE id=? AND closed_at IS NULL FOR UPDATE",user).get("passwordHash").toString();
+            if (!encoder.matches(password,stored)) throw ApiException.bad("当前密码不正确");
+        } finally {passwordSlots.release();}
+    }
+    void replacePassword(String user,String password) {
+        if (password==null||password.isBlank()||password.length()<12||password.length()>128) throw ApiException.bad("密码为 12–128 位");
+        enterPasswordSlot();
+        try {
+            db.update("UPDATE app_user SET password_hash=? WHERE id=? AND closed_at IS NULL",encoder.encode(password),user);
+            db.update("DELETE FROM auth_session WHERE user_id=?",user);
+            db.update("DELETE FROM desk_challenge WHERE user_id=?",user);
+        } finally {passwordSlots.release();}
     }
     private static String rememberHash(String raw) {
         // A remembered cookie is only a credential for the restore endpoint.

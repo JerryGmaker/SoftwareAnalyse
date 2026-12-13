@@ -26,28 +26,6 @@
   };
   const dataset = work => work.simulated ? 'demo' : 'real';
 
-  function selectAll(choices, count) {
-    const label = el('label','batch-toggle');
-    const check = el('input');
-    check.type = 'checkbox';
-    const title = el('span');
-    function update() {
-      const selected = choices.filter(item => item.checked).length;
-      check.checked = selected === count;
-      check.indeterminate = selected > 0 && selected !== count;
-      title.textContent = selected ? '已选 ' + selected + ' 条' : '全选本页';
-      label.classList.toggle('has-selection',selected>0);
-    }
-    label.append(check,title);
-    check.addEventListener('change', () => {
-      for (const choice of choices) choice.checked = check.checked;
-      update();
-    });
-    check.setAttribute('aria-label','全选本页');
-    for (const choice of choices) choice.addEventListener('change',update);
-    update();
-    return label;
-  }
   function icon(name) {
     const glyph=el('span','icon i-'+name);
     glyph.setAttribute('aria-hidden','true');
@@ -138,6 +116,7 @@
   function catalog({detail:{data,state,results}}) {
     window.academicTrends?.show(data.dataset);
     window.AcademicLibrary?.catalog(data,state);
+    window.CatalogSelection.sync(data,state);
     if (!data.items.length) {
       if (data.dataset !== 'demo' && !state.has('q') && !state.has('type') && !state.has('topic') && !state.has('page')
             && results.querySelector('.empty-state h3')?.textContent === '暂无已发布成果') {
@@ -171,6 +150,11 @@
       quick.append(icon('eye'),'速览');
       quick.addEventListener('click',()=>preview(index));
       foot.append(quick,tools.cite(work));
+      if(work.type==='PAPER'){
+        const study=el('a','study-link','研读');
+        study.href='study.html?'+new URLSearchParams({dataset:data.dataset,revision:data.revision,ids:work.id});
+        foot.append(study);
+      }
       if (work.doi) {
         const link = external('DOI · ' + work.doi,'https://doi.org/' + work.doi.split('/').map(encodeURIComponent).join('/'),'doi-link');
         if (link) foot.append(link);
@@ -178,12 +162,7 @@
       card.append(foot);
     }
     const batch = el('div','batch-tools');
-    const bar = tools.exportBar(() => {
-      const selected = choices.filter(c => c.checked).map(c => works.get(c.value));
-      return selected.length ? selected : data.items;
-    });
-    bar.title = '导出已勾选的成果';
-    batch.append(selectAll(choices,data.items.length),bar);
+    window.CatalogSelection.mount(batch,choices,works);
     const graph = results.querySelector(':scope > a[href*="view=network"]');
     if (graph) {
       graph.textContent = '共著网络';

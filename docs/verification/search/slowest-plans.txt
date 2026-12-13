@@ -1,0 +1,337 @@
+2026-12-13 01:38:24.251 CST [53640] LOG:  duration: 114.535 ms  plan:
+	Query Text: SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.details_json,w.revision AS content_revision,COALESCE((SELECT SUM((CASE t.term WHEN $1 THEN CAST($2 AS DOUBLE PRECISION) END)*(t.weighted_tf*2.2)
+	    /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST($3 AS DOUBLE PRECISION))))
+	FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
+	WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN ($4)
+	HAVING COUNT(*)=$5
+	),0.0) AS relevance_score,CASE WHEN LOWER(COALESCE(w.doi,''))=$6 OR LOWER(COALESCE(w.identifier,''))=$7 OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=$8 AND a.identifier_value=$9) THEN 1 ELSE 0 END AS exact_match FROM work_revision w WHERE w.valid_to IS NULL AND w.simulated=$10 AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=$11) AND (w.id,w.revision) IN (
+	    SELECT exact_work.id,exact_work.revision FROM work_revision exact_work
+	    WHERE LOWER(COALESCE(exact_work.doi,''))=$12 OR LOWER(COALESCE(exact_work.identifier,''))=$13
+	    UNION ALL
+	    SELECT alias_work.id,alias_work.revision FROM work_identifier_alias a
+	    JOIN work_revision alias_work ON alias_work.id=a.work_id
+	    WHERE a.revision<=$14 AND a.identifier_value=$15
+	 UNION ALL SELECT st.work_id,st.revision FROM search_term st WHERE st.term IN ($16)) ORDER BY exact_match DESC,relevance_score DESC,w.year DESC NULLS LAST,w.id LIMIT $17 OFFSET $18
+	Query Parameters: $1 = '检索', $2 = '4.999625029155926e-05', $3 = '283.4375', $4 = '检索', $5 = '1', $6 = '检索', $7 = '检索', $8 = '50', $9 = '检索', $10 = 't', $11 = '50', $12 = '检索', $13 = '检索', $14 = '50', $15 = '检索', $16 = '检索', $17 = '10', $18 = '0'
+	Limit  (cost=64604.26..64604.29 rows=10 width=530) (actual rows=10 loops=1)
+	  Buffers: shared hit=64987 read=6268 written=3114
+	  ->  Sort  (cost=64604.26..64610.51 rows=2497 width=530) (actual rows=10 loops=1)
+	        Sort Key: (CASE WHEN ((lower((COALESCE(w.doi, ''::character varying))::text) = '检索'::text) OR (lower((COALESCE(w.identifier, ''::character varying))::text) = '检索'::text) OR (ANY ((w.id)::text = (hashed SubPlan 3).col1))) THEN 1 ELSE 0 END) DESC, (COALESCE((SubPlan 1), '0'::double precision)) DESC, w.year DESC NULLS LAST, w.id
+	        Sort Method: top-N heapsort  Memory: 39kB
+	        Buffers: shared hit=64987 read=6268 written=3114
+	        ->  Hash Anti Join  (cost=823.58..64550.30 rows=2497 width=530) (actual rows=10000 loops=1)
+	              Hash Cond: ((w.id)::text = (m.source_id)::text)
+	              Buffers: shared hit=64984 read=6268 written=3114
+	              ->  Hash Join  (cost=812.92..2133.05 rows=2500 width=518) (actual rows=10000 loops=1)
+	                    Hash Cond: (((w.id)::text = (exact_work.id)::text) AND (w.revision = exact_work.revision))
+	                    Buffers: shared hit=1250
+	                    ->  Seq Scan on work_revision w  (cost=0.00..1237.00 rows=10000 width=518) (actual rows=10000 loops=1)
+	                          Filter: ((valid_to IS NULL) AND simulated AND ((lifecycle_state)::text <> 'DELETED'::text))
+	                          Buffers: shared hit=1112
+	                    ->  Hash  (cost=798.54..798.54 rows=959 width=45) (actual rows=10000 loops=1)
+	                          Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 910kB
+	                          Buffers: shared hit=138
+	                          ->  HashAggregate  (cost=788.95..798.54 rows=959 width=45) (actual rows=10000 loops=1)
+	                                Group Key: (exact_work.id)::text, exact_work.revision
+	                                Batches: 1  Memory Usage: 1937kB
+	                                Buffers: shared hit=138
+	                                ->  Result  (cost=8.59..741.00 rows=9590 width=45) (actual rows=10000 loops=1)
+	                                      Buffers: shared hit=138
+	                                      ->  Append  (cost=8.59..741.00 rows=9590 width=45) (actual rows=10000 loops=1)
+	                                            Buffers: shared hit=138
+	                                            ->  Bitmap Heap Scan on work_revision exact_work  (cost=8.59..16.37 rows=2 width=45) (actual rows=0 loops=1)
+	                                                  Recheck Cond: ((lower((COALESCE(doi, ''::character varying))::text) = '检索'::text) OR (lower((COALESCE(identifier, ''::character varying))::text) = '检索'::text))
+	                                                  Buffers: shared hit=4
+	                                                  ->  BitmapOr  (cost=8.59..8.59 rows=2 width=0) (actual rows=0 loops=1)
+	                                                        Buffers: shared hit=4
+	                                                        ->  Bitmap Index Scan on work_revision_normalized_doi_idx  (cost=0.00..4.29 rows=1 width=0) (actual rows=0 loops=1)
+	                                                              Index Cond: (lower((COALESCE(doi, ''::character varying))::text) = '检索'::text)
+	                                                              Buffers: shared hit=2
+	                                                        ->  Bitmap Index Scan on work_revision_normalized_identifier_idx  (cost=0.00..4.29 rows=1 width=0) (actual rows=0 loops=1)
+	                                                              Index Cond: (lower((COALESCE(identifier, ''::character varying))::text) = '检索'::text)
+	                                                              Buffers: shared hit=2
+	                                            ->  Nested Loop  (cost=0.43..12.47 rows=1 width=45) (actual rows=0 loops=1)
+	                                                  Buffers: shared hit=2
+	                                                  ->  Index Scan using work_identifier_alias_pkey on work_identifier_alias a  (cost=0.14..8.16 rows=1 width=90) (actual rows=0 loops=1)
+	                                                        Index Cond: ((identifier_value)::text = '检索'::text)
+	                                                        Filter: (revision <= '50'::bigint)
+	                                                        Buffers: shared hit=2
+	                                                  ->  Index Only Scan using work_revision_pkey on work_revision alias_work  (cost=0.29..4.30 rows=1 width=45) (never executed)
+	                                                        Index Cond: (id = (a.work_id)::text)
+	                                                        Heap Fetches: 0
+	                                            ->  Index Only Scan using search_term_lookup_idx on search_term st  (cost=0.43..664.20 rows=9587 width=45) (actual rows=10000 loops=1)
+	                                                  Index Cond: (term = '检索'::text)
+	                                                  Heap Fetches: 7
+	                                                  Buffers: shared hit=132
+	              ->  Hash  (cost=10.50..10.50 rows=13 width=90) (actual rows=0 loops=1)
+	                    Buckets: 1024  Batches: 1  Memory Usage: 8kB
+	                    ->  Seq Scan on work_merge m  (cost=0.00..10.50 rows=13 width=90) (actual rows=0 loops=1)
+	                          Filter: (revision <= '50'::bigint)
+	              SubPlan 1
+	                ->  Aggregate  (cost=16.79..16.80 rows=1 width=8) (actual rows=1 loops=10000)
+	                      Filter: (count(*) = 1)
+	                      Buffers: shared hit=63732 read=6268 written=3114
+	                      ->  Nested Loop  (cost=0.71..16.76 rows=1 width=21) (actual rows=1 loops=10000)
+	                            Buffers: shared hit=63732 read=6268 written=3114
+	                            ->  Index Scan using search_term_lookup_idx on search_term t  (cost=0.43..8.45 rows=1 width=58) (actual rows=1 loops=10000)
+	                                  Index Cond: (((term)::text = '检索'::text) AND ((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                                  Buffers: shared hit=33732 read=6268 written=3114
+	                            ->  Index Scan using search_document_pkey on search_document d  (cost=0.29..8.30 rows=1 width=53) (actual rows=1 loops=10000)
+	                                  Index Cond: (((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                                  Buffers: shared hit=30000
+	              SubPlan 3
+	                ->  Index Scan using work_identifier_alias_pkey on work_identifier_alias a_1  (cost=0.14..8.16 rows=1 width=32) (actual rows=0 loops=1)
+	                      Index Cond: ((identifier_value)::text = '检索'::text)
+	                      Filter: (revision <= '50'::bigint)
+	                      Buffers: shared hit=2
+
+2026-12-13 01:38:26.629 CST [53640] LOG:  duration: 49.086 ms  plan:
+	Query Text: SELECT w.year,w.title,w.abstract_text FROM work_revision w JOIN search_document d ON d.work_id=w.id AND d.revision=w.revision WHERE d.text_present=TRUE AND w.valid_to IS NULL AND w.simulated=$1 AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=$2)
+	Query Parameters: $1 = 't', $2 = '50'
+	Hash Join  (cost=424.66..1840.23 rows=9987 width=237) (actual rows=10000 loops=1)
+	  Hash Cond: (((w.id)::text = (d.work_id)::text) AND (w.revision = d.revision))
+	  Buffers: shared hit=1276
+	  ->  Hash Anti Join  (cost=10.66..1373.80 rows=9987 width=282) (actual rows=10000 loops=1)
+	        Hash Cond: ((w.id)::text = (m.source_id)::text)
+	        Buffers: shared hit=1112
+	        ->  Seq Scan on work_revision w  (cost=0.00..1237.00 rows=10000 width=282) (actual rows=10000 loops=1)
+	              Filter: ((valid_to IS NULL) AND simulated AND ((lifecycle_state)::text <> 'DELETED'::text))
+	              Buffers: shared hit=1112
+	        ->  Hash  (cost=10.50..10.50 rows=13 width=90) (actual rows=0 loops=1)
+	              Buckets: 1024  Batches: 1  Memory Usage: 8kB
+	              ->  Seq Scan on work_merge m  (cost=0.00..10.50 rows=13 width=90) (actual rows=0 loops=1)
+	                    Filter: (revision <= '50'::bigint)
+	  ->  Hash  (cost=264.00..264.00 rows=10000 width=45) (actual rows=10000 loops=1)
+	        Buckets: 16384  Batches: 1  Memory Usage: 910kB
+	        Buffers: shared hit=164
+	        ->  Seq Scan on search_document d  (cost=0.00..264.00 rows=10000 width=45) (actual rows=10000 loops=1)
+	              Filter: text_present
+	              Buffers: shared hit=164
+
+2026-12-13 01:38:24.549 CST [53640] LOG:  duration: 36.194 ms  plan:
+	Query Text: SELECT w.*,COALESCE(w.original_score,GREATEST(COALESCE(w.alternative_score_0,0.0))) AS relevance_score FROM (SELECT w.id,w.type,w.title,w.date_value,w.date_kind,w.date_precision,w.year,w.doi,w.identifier,w.identifier_type,w.authority,w.venue,w.citation_count,w.oa_status,w.simulated,w.lifecycle_state,w.primary_source_name,w.source_updated_at,w.abstract_text,w.details_json,w.revision AS content_revision,(SELECT SUM((CASE t.term WHEN $1 THEN CAST($2 AS DOUBLE PRECISION) WHEN $3 THEN CAST($4 AS DOUBLE PRECISION) END)*(t.weighted_tf*2.2)
+	    /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST($5 AS DOUBLE PRECISION))))
+	FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
+	WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN ($6,$7)
+	HAVING COUNT(*)=$8
+	) AS original_score,(SELECT SUM((CASE t.term WHEN $9 THEN CAST($10 AS DOUBLE PRECISION) WHEN $11 THEN CAST($12 AS DOUBLE PRECISION) WHEN $13 THEN CAST($14 AS DOUBLE PRECISION) END)*(t.weighted_tf*2.2)
+	    /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST($15 AS DOUBLE PRECISION))))
+	FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
+	WHERE t.work_id=w.id AND t.revision=w.revision AND t.term IN ($16,$17,$18)
+	HAVING COUNT(*)=$19
+	) AS alternative_score_0,CASE WHEN LOWER(COALESCE(w.doi,''))=$20 OR LOWER(COALESCE(w.identifier,''))=$21 OR EXISTS(SELECT 1 FROM work_identifier_alias a WHERE a.work_id=w.id AND a.revision<=$22 AND a.identifier_value=$23) THEN 1 ELSE 0 END AS exact_match FROM work_revision w WHERE w.valid_to IS NULL AND w.simulated=$24 AND w.lifecycle_state<>'DELETED' AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=w.id AND m.revision<=$25) AND (w.id,w.revision) IN (
+	    SELECT exact_work.id,exact_work.revision FROM work_revision exact_work
+	    WHERE LOWER(COALESCE(exact_work.doi,''))=$26 OR LOWER(COALESCE(exact_work.identifier,''))=$27
+	    UNION ALL
+	    SELECT alias_work.id,alias_work.revision FROM work_identifier_alias a
+	    JOIN work_revision alias_work ON alias_work.id=a.work_id
+	    WHERE a.revision<=$28 AND a.identifier_value=$29
+	 UNION ALL SELECT lead.work_id,lead.revision
+	FROM (
+	    SELECT word.term FROM (VALUES (CAST($30 AS VARCHAR(120))),(CAST($31 AS VARCHAR(120)))) AS word(term)
+	    ORDER BY (SELECT COUNT(*) FROM (
+	        SELECT 1 FROM search_term sample WHERE sample.term=word.term LIMIT 32768
+	    ) AS hits),word.term
+	    LIMIT 1
+	) AS anchor
+	CROSS JOIN LATERAL (
+	    SELECT st.work_id,st.revision FROM search_term st
+	    WHERE st.term=anchor.term AND (
+	        SELECT COUNT(*) FROM search_term matched
+	        WHERE matched.work_id=st.work_id AND matched.revision=st.revision
+	            AND matched.term IN ($32,$33)
+	    )=$34
+	    OFFSET 0
+	) AS lead
+	 UNION ALL SELECT lead.work_id,lead.revision
+	FROM (
+	    SELECT word.term FROM (VALUES (CAST($35 AS VARCHAR(120))),(CAST($36 AS VARCHAR(120))),(CAST($37 AS VARCHAR(120)))) AS word(term)
+	    ORDER BY (SELECT COUNT(*) FROM (
+	        SELECT 1 FROM search_term sample WHERE sample.term=word.term LIMIT 32768
+	    ) AS hits),word.term
+	    LIMIT 1
+	) AS anchor
+	CROSS JOIN LATERAL (
+	    SELECT st.work_id,st.revision FROM search_term st
+	    WHERE st.term=anchor.term AND (
+	        SELECT COUNT(*) FROM search_term matched
+	        WHERE matched.work_id=st.work_id AND matched.revision=st.revision
+	            AND matched.term IN ($38,$39,$40)
+	    )=$41
+	    OFFSET 0
+	) AS lead
+	)) w ORDER BY exact_match DESC,CASE WHEN w.original_score IS NULL THEN 1 ELSE 0 END,relevance_score DESC,w.year DESC NULLS LAST,w.id LIMIT $42 OFFSET $43
+	Query Parameters: $1 = 'machine', $2 = '9.90358754753646', $3 = 'learning', $4 = '9.90358754753646', $5 = '283.4375', $6 = 'machine', $7 = 'learning', $8 = '2', $9 = '机器', $10 = '2.0791416166588426', $11 = '器学', $12 = '2.0791416166588426', $13 = '学习', $14 = '2.0791416166588426', $15 = '283.4375', $16 = '机器', $17 = '器学', $18 = '学习', $19 = '3', $20 = 'machine learning', $21 = 'machine learning', $22 = '50', $23 = 'machine learning', $24 = 't', $25 = '50', $26 = 'machine learning', $27 = 'machine learning', $28 = '50', $29 = 'machine learning', $30 = 'machine', $31 = 'learning', $32 = 'machine', $33 = 'learning', $34 = '2', $35 = '机器', $36 = '器学', $37 = '学习', $38 = '机器', $39 = '器学', $40 = '学习', $41 = '3', $42 = '10', $43 = '0'
+	Limit  (cost=54645.70..55755.52 rows=9 width=550) (actual rows=10 loops=1)
+	  Buffers: shared hit=48939 read=727 written=488
+	  ->  Result  (cost=54645.70..55755.52 rows=9 width=550) (actual rows=10 loops=1)
+	        Buffers: shared hit=48939 read=727 written=488
+	        ->  Sort  (cost=54645.70..54645.73 rows=9 width=534) (actual rows=10 loops=1)
+	              Sort Key: (CASE WHEN ((lower((COALESCE(w.doi, ''::character varying))::text) = 'machine learning'::text) OR (lower((COALESCE(w.identifier, ''::character varying))::text) = 'machine learning'::text) OR (ANY ((w.id)::text = (hashed SubPlan 4).col1))) THEN 1 ELSE 0 END) DESC, (CASE WHEN ((SubPlan 7) IS NULL) THEN 1 ELSE 0 END), (COALESCE((SubPlan 5), GREATEST(COALESCE((SubPlan 6), '0'::double precision)))) DESC, w.year DESC NULLS LAST, w.id
+	              Sort Method: top-N heapsort  Memory: 36kB
+	              Buffers: shared hit=48715 read=727 written=488
+	              ->  Nested Loop Anti Join  (cost=53785.89..54645.56 rows=9 width=534) (actual rows=1250 loops=1)
+	                    Buffers: shared hit=48715 read=727 written=488
+	                    ->  Nested Loop  (cost=53785.75..53956.80 rows=9 width=518) (actual rows=1250 loops=1)
+	                          Buffers: shared hit=15088
+	                          ->  HashAggregate  (cost=53785.47..53785.68 rows=21 width=45) (actual rows=1250 loops=1)
+	                                Group Key: (exact_work.id)::text, exact_work.revision
+	                                Batches: 1  Memory Usage: 345kB
+	                                Buffers: shared hit=11338
+	                                ->  Result  (cost=8.59..53785.36 rows=21 width=45) (actual rows=1250 loops=1)
+	                                      Buffers: shared hit=11338
+	                                      ->  Append  (cost=8.59..53785.36 rows=21 width=45) (actual rows=1250 loops=1)
+	                                            Buffers: shared hit=11338
+	                                            ->  Bitmap Heap Scan on work_revision exact_work  (cost=8.59..16.37 rows=2 width=45) (actual rows=0 loops=1)
+	                                                  Recheck Cond: ((lower((COALESCE(doi, ''::character varying))::text) = 'machine learning'::text) OR (lower((COALESCE(identifier, ''::character varying))::text) = 'machine learning'::text))
+	                                                  Buffers: shared hit=4
+	                                                  ->  BitmapOr  (cost=8.59..8.59 rows=2 width=0) (actual rows=0 loops=1)
+	                                                        Buffers: shared hit=4
+	                                                        ->  Bitmap Index Scan on work_revision_normalized_doi_idx  (cost=0.00..4.29 rows=1 width=0) (actual rows=0 loops=1)
+	                                                              Index Cond: (lower((COALESCE(doi, ''::character varying))::text) = 'machine learning'::text)
+	                                                              Buffers: shared hit=2
+	                                                        ->  Bitmap Index Scan on work_revision_normalized_identifier_idx  (cost=0.00..4.29 rows=1 width=0) (actual rows=0 loops=1)
+	                                                              Index Cond: (lower((COALESCE(identifier, ''::character varying))::text) = 'machine learning'::text)
+	                                                              Buffers: shared hit=2
+	                                            ->  Nested Loop  (cost=0.43..12.47 rows=1 width=45) (actual rows=0 loops=1)
+	                                                  Buffers: shared hit=2
+	                                                  ->  Index Scan using work_identifier_alias_pkey on work_identifier_alias a  (cost=0.14..8.16 rows=1 width=90) (actual rows=0 loops=1)
+	                                                        Index Cond: ((identifier_value)::text = 'machine learning'::text)
+	                                                        Filter: (revision <= '50'::bigint)
+	                                                        Buffers: shared hit=2
+	                                                  ->  Index Only Scan using work_revision_pkey on work_revision alias_work  (cost=0.29..4.30 rows=1 width=45) (never executed)
+	                                                        Index Cond: (id = (a.work_id)::text)
+	                                                        Heap Fetches: 0
+	                                            ->  Nested Loop  (cost=290.04..22931.90 rows=9 width=45) (actual rows=0 loops=1)
+	                                                  Buffers: shared hit=9
+	                                                  ->  Limit  (cost=289.61..289.61 rows=1 width=266) (actual rows=1 loops=1)
+	                                                        Buffers: shared hit=6
+	                                                        ->  Sort  (cost=289.61..289.62 rows=2 width=266) (actual rows=1 loops=1)
+	                                                              Sort Key: ((SubPlan 8)), "*VALUES*".column1
+	                                                              Sort Method: quicksort  Memory: 25kB
+	                                                              Buffers: shared hit=6
+	                                                              ->  Values Scan on "*VALUES*"  (cost=0.00..289.60 rows=2 width=266) (actual rows=2 loops=1)
+	                                                                    Buffers: shared hit=6
+	                                                                    SubPlan 8
+	                                                                      ->  Aggregate  (cost=144.78..144.79 rows=1 width=8) (actual rows=1 loops=2)
+	                                                                            Buffers: shared hit=6
+	                                                                            ->  Limit  (cost=0.43..122.97 rows=1745 width=4) (actual rows=0 loops=2)
+	                                                                                  Buffers: shared hit=6
+	                                                                                  ->  Index Only Scan using search_term_lookup_idx on search_term sample  (cost=0.43..122.97 rows=1745 width=4) (actual rows=0 loops=2)
+	                                                                                        Index Cond: (term = ("*VALUES*".column1)::text)
+	                                                                                        Heap Fetches: 0
+	                                                                                        Buffers: shared hit=6
+	                                                  ->  Index Only Scan using search_term_lookup_idx on search_term st  (cost=0.43..22642.19 rows=9 width=45) (actual rows=0 loops=1)
+	                                                        Index Cond: (term = ("*VALUES*".column1)::text)
+	                                                        Filter: ((SubPlan 9) = 2)
+	                                                        Heap Fetches: 0
+	                                                        Buffers: shared hit=3
+	                                                        SubPlan 9
+	                                                          ->  Aggregate  (cost=12.89..12.90 rows=1 width=8) (never executed)
+	                                                                ->  Index Only Scan using search_term_lookup_idx on search_term matched  (cost=0.43..12.89 rows=1 width=0) (never executed)
+	                                                                      Index Cond: ((term = ANY ('{machine,learning}'::text[])) AND (work_id = (st.work_id)::text) AND (revision = st.revision))
+	                                                                      Heap Fetches: 0
+	                                            ->  Nested Loop  (cost=434.84..30824.51 rows=9 width=45) (actual rows=1250 loops=1)
+	                                                  Buffers: shared hit=11323
+	                                                  ->  Limit  (cost=434.42..434.42 rows=1 width=266) (actual rows=1 loops=1)
+	                                                        Buffers: shared hit=54
+	                                                        ->  Sort  (cost=434.42..434.42 rows=3 width=266) (actual rows=1 loops=1)
+	                                                              Sort Key: ((SubPlan 10)), "*VALUES*_1".column1
+	                                                              Sort Method: top-N heapsort  Memory: 25kB
+	                                                              Buffers: shared hit=54
+	                                                              ->  Values Scan on "*VALUES*_1"  (cost=0.00..434.40 rows=3 width=266) (actual rows=3 loops=1)
+	                                                                    Buffers: shared hit=54
+	                                                                    SubPlan 10
+	                                                                      ->  Aggregate  (cost=144.78..144.79 rows=1 width=8) (actual rows=1 loops=3)
+	                                                                            Buffers: shared hit=54
+	                                                                            ->  Limit  (cost=0.43..122.97 rows=1745 width=4) (actual rows=1250 loops=3)
+	                                                                                  Buffers: shared hit=54
+	                                                                                  ->  Index Only Scan using search_term_lookup_idx on search_term sample_1  (cost=0.43..122.97 rows=1745 width=4) (actual rows=1250 loops=3)
+	                                                                                        Index Cond: (term = ("*VALUES*_1".column1)::text)
+	                                                                                        Heap Fetches: 0
+	                                                                                        Buffers: shared hit=54
+	                                                  ->  Index Only Scan using search_term_lookup_idx on search_term st_1  (cost=0.43..30389.99 rows=9 width=45) (actual rows=1250 loops=1)
+	                                                        Index Cond: (term = ("*VALUES*_1".column1)::text)
+	                                                        Filter: ((SubPlan 11) = 3)
+	                                                        Heap Fetches: 0
+	                                                        Buffers: shared hit=11269
+	                                                        SubPlan 11
+	                                                          ->  Aggregate  (cost=17.33..17.34 rows=1 width=8) (actual rows=1 loops=1250)
+	                                                                Buffers: shared hit=11251
+	                                                                ->  Index Only Scan using search_term_lookup_idx on search_term matched_1  (cost=0.43..17.33 rows=1 width=0) (actual rows=3 loops=1250)
+	                                                                      Index Cond: ((term = ANY ('{机器,器学,学习}'::text[])) AND (work_id = (st_1.work_id)::text) AND (revision = st_1.revision))
+	                                                                      Heap Fetches: 0
+	                                                                      Buffers: shared hit=11251
+	                          ->  Index Scan using work_revision_pkey on work_revision w  (cost=0.29..8.12 rows=1 width=518) (actual rows=1 loops=1250)
+	                                Index Cond: (((id)::text = (exact_work.id)::text) AND (revision = exact_work.revision))
+	                                Filter: ((valid_to IS NULL) AND simulated AND ((lifecycle_state)::text <> 'DELETED'::text))
+	                                Buffers: shared hit=3750
+	                    ->  Index Scan using work_merge_source_id_key on work_merge m  (cost=0.14..0.16 rows=1 width=90) (actual rows=0 loops=1250)
+	                          Index Cond: ((source_id)::text = (w.id)::text)
+	                          Filter: (revision <= '50'::bigint)
+	                          Buffers: shared hit=2500
+	                    SubPlan 4
+	                      ->  Index Scan using work_identifier_alias_pkey on work_identifier_alias a_1  (cost=0.14..8.16 rows=1 width=32) (actual rows=0 loops=1)
+	                            Index Cond: ((identifier_value)::text = 'machine learning'::text)
+	                            Filter: (revision <= '50'::bigint)
+	                            Buffers: shared hit=2
+	                    SubPlan 5
+	                      ->  Aggregate  (cost=21.24..21.25 rows=1 width=8) (actual rows=0 loops=1250)
+	                            Filter: (count(*) = 2)
+	                            Rows Removed by Filter: 1
+	                            Buffers: shared hit=3750
+	                            ->  Nested Loop  (cost=0.71..21.21 rows=1 width=21) (actual rows=0 loops=1250)
+	                                  Buffers: shared hit=3750
+	                                  ->  Index Scan using search_term_lookup_idx on search_term t_2  (cost=0.43..12.89 rows=1 width=58) (actual rows=0 loops=1250)
+	                                        Index Cond: (((term)::text = ANY ('{machine,learning}'::text[])) AND ((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                                        Buffers: shared hit=3750
+	                                  ->  Index Scan using search_document_pkey on search_document d_2  (cost=0.29..8.30 rows=1 width=53) (never executed)
+	                                        Index Cond: (((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                    SubPlan 6
+	                      ->  Aggregate  (cost=25.68..25.69 rows=1 width=8) (actual rows=1 loops=1250)
+	                            Filter: (count(*) = 3)
+	                            Buffers: shared hit=23625 read=727 written=488
+	                            ->  Nested Loop  (cost=0.71..25.64 rows=1 width=21) (actual rows=3 loops=1250)
+	                                  Buffers: shared hit=23625 read=727 written=488
+	                                  ->  Index Scan using search_term_lookup_idx on search_term t_3  (cost=0.43..17.33 rows=1 width=58) (actual rows=3 loops=1250)
+	                                        Index Cond: (((term)::text = ANY ('{机器,器学,学习}'::text[])) AND ((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                                        Buffers: shared hit=12375 read=727 written=488
+	                                  ->  Index Scan using search_document_pkey on search_document d_3  (cost=0.29..8.30 rows=1 width=53) (actual rows=1 loops=3750)
+	                                        Index Cond: (((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                                        Buffers: shared hit=11250
+	                    SubPlan 7
+	                      ->  Aggregate  (cost=21.24..21.25 rows=1 width=8) (actual rows=0 loops=1250)
+	                            Filter: (count(*) = 2)
+	                            Rows Removed by Filter: 1
+	                            Buffers: shared hit=3750
+	                            ->  Nested Loop  (cost=0.71..21.21 rows=1 width=21) (actual rows=0 loops=1250)
+	                                  Buffers: shared hit=3750
+	                                  ->  Index Scan using search_term_lookup_idx on search_term t_4  (cost=0.43..12.89 rows=1 width=58) (actual rows=0 loops=1250)
+	                                        Index Cond: (((term)::text = ANY ('{machine,learning}'::text[])) AND ((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                                        Buffers: shared hit=3750
+	                                  ->  Index Scan using search_document_pkey on search_document d_4  (cost=0.29..8.30 rows=1 width=53) (never executed)
+	                                        Index Cond: (((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	        SubPlan 1
+	          ->  Aggregate  (cost=21.24..21.25 rows=1 width=8) (actual rows=0 loops=10)
+	                Filter: (count(*) = 2)
+	                Rows Removed by Filter: 1
+	                Buffers: shared hit=30
+	                ->  Nested Loop  (cost=0.71..21.21 rows=1 width=21) (actual rows=0 loops=10)
+	                      Buffers: shared hit=30
+	                      ->  Index Scan using search_term_lookup_idx on search_term t  (cost=0.43..12.89 rows=1 width=58) (actual rows=0 loops=10)
+	                            Index Cond: (((term)::text = ANY ('{machine,learning}'::text[])) AND ((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                            Buffers: shared hit=30
+	                      ->  Index Scan using search_document_pkey on search_document d  (cost=0.29..8.30 rows=1 width=53) (never executed)
+	                            Index Cond: (((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	        SubPlan 2
+	          ->  Aggregate  (cost=25.68..25.69 rows=1 width=8) (actual rows=1 loops=10)
+	                Filter: (count(*) = 3)
+	                Buffers: shared hit=194
+	                ->  Nested Loop  (cost=0.71..25.64 rows=1 width=21) (actual rows=3 loops=10)
+	                      Buffers: shared hit=194
+	                      ->  Index Scan using search_term_lookup_idx on search_term t_1  (cost=0.43..17.33 rows=1 width=58) (actual rows=3 loops=10)
+	                            Index Cond: (((term)::text = ANY ('{机器,器学,学习}'::text[])) AND ((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                            Buffers: shared hit=104
+	                      ->  Index Scan using search_document_pkey on search_document d_1  (cost=0.29..8.30 rows=1 width=53) (actual rows=1 loops=30)
+	                            Index Cond: (((work_id)::text = (w.id)::text) AND (revision = w.revision))
+	                            Buffers: shared hit=90

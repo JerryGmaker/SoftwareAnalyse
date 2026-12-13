@@ -49,6 +49,10 @@ class FeedbackHttpTest {
         assertTrue(request("GET","/api/me/feedback",null,token).body().contains(id));assertFalse(request("GET","/api/me/feedback",null,other).body().contains(id));
         assertEquals(409,request("POST","/api/admin/feedback/"+id,Map.of("version",0,"action","RESOLVE","reason","not taken"),adminToken).statusCode());
         action(id,0,"TAKE","");action(id,1,"NEED_MORE_INFO","请提供官方门户依据");
+        assertEquals(1,db.count("""
+            SELECT COUNT(*) FROM desk_message m JOIN public_feedback f ON f.user_id=m.user_id
+            WHERE f.id=? AND m.category='REVIEW' AND m.title='反馈需要补充资料' AND m.href='account.html#feedback'
+            """,id));
         var supplement=Map.of("version",2,"description","补充后的机构来源证据","evidenceUrl","https://example.org/official-portal");
         assertEquals(403,request("POST","/api/feedback/"+id+"/supplement",supplement,other).statusCode());assertEquals(200,request("POST","/api/feedback/"+id+"/supplement",supplement,token).statusCode());
         assertEquals(409,request("POST","/api/feedback/"+id+"/supplement",supplement,token).statusCode());

@@ -1,0 +1,317 @@
+{
+  "environment": "Windows-10-10.0.26300-SP0",
+  "revision": 50,
+  "routes": {
+    "chinese_hot": "/api/works?dataset=demo&q=%E6%A3%80%E7%B4%A2&size=10&preferExact=true&revision=50",
+    "english_phrase": "/api/works?dataset=demo&q=machine+learning&size=10&preferExact=true&revision=50",
+    "rare": "/api/works?dataset=demo&q=00005&size=10&preferExact=true&revision=50",
+    "doi": "/api/works?dataset=demo&q=10.99999%2Fdemo.5&size=10&preferExact=true&revision=50",
+    "author_institution": "/api/works?dataset=demo&type=PAPER&author=%E6%9E%97%E7%9F%A5%E8%BF%9C&institution=I1&from=2019&to=2024&size=10&revision=50",
+    "boolean": "/api/works?dataset=demo&booleanQuery=%E8%BD%AF%E4%BB%B6+AND+%E6%9E%B6%E6%9E%84+AND+NOT+%E5%B9%B6%E5%8F%91&size=10&revision=50",
+    "deep": "/api/works?dataset=demo&page=500&size=10&revision=50",
+    "empty": "/api/works?dataset=demo&q=neverindexed9999999&size=10&preferExact=true&revision=50"
+  },
+  "results": {
+    "chinese_hot": {
+      "revision": 50,
+      "total": 10000,
+      "page": 0,
+      "ids": [
+        "00959ee2-10dd-4ba5-bf35-b4e41fb4fc68",
+        "013946e7-d1a0-4378-8e5e-247b1c50d889",
+        "0171dcc3-e5a2-4e44-8a71-da0aee9d50e5",
+        "01baac13-a8ea-470a-b150-875ec99f4f7b",
+        "01cbdf85-639d-471c-aad7-15a4b0d817ac",
+        "02308011-5a58-4b68-bfd7-cde7df0e1dfd",
+        "023229d3-acff-4970-9964-24a8268e252d",
+        "025840ba-ddaa-414e-a6f8-d02083fe57c9",
+        "02c62e08-52a3-42ad-bcc7-b38c0400f80c",
+        "0370d655-785e-4500-aefc-dcc50cda900e"
+      ]
+    },
+    "english_phrase": {
+      "revision": 50,
+      "total": 1250,
+      "page": 0,
+      "ids": [
+        "000aff11-b863-4d8a-8c01-55c57efa6125",
+        "00d24d7f-9835-4bcb-83fd-5de822fe9a4a",
+        "01ba672d-4a31-4347-bc13-930dde3bd5c2",
+        "01f4488a-9f30-4da6-805d-55210516248b",
+        "02151063-0718-458d-82a9-f767ac109c26",
+        "02642b93-7761-46ac-9f7e-31c1335df683",
+        "02692024-9de8-4c03-8727-ebb68937d342",
+        "02ae12b6-faf9-4712-8269-f2cb1905e8af",
+        "02bebf92-b993-4153-8237-392c803fe2e1",
+        "02ee8d9d-c4b1-454d-9ab7-18ee1f48b7ff"
+      ]
+    },
+    "rare": {
+      "revision": 50,
+      "total": 1,
+      "page": 0,
+      "ids": [
+        "70cdb35b-f9c6-455b-9663-0e0ee0ab001d"
+      ]
+    },
+    "doi": {
+      "revision": 50,
+      "total": 1,
+      "page": 0,
+      "ids": [
+        "70cdb35b-f9c6-455b-9663-0e0ee0ab001d"
+      ]
+    },
+    "author_institution": {
+      "revision": 50,
+      "total": 1185,
+      "page": 0,
+      "ids": [
+        "0bc89dab-8453-4555-8785-c985e58a59bb",
+        "0c63c200-4b8e-479a-9e28-3383c672b4b4",
+        "1531c38f-0173-4367-aeab-ab455652af61",
+        "21953fea-2ac8-4428-948b-85c37ab586d4",
+        "267ce7dc-cd63-4abc-bb1e-e82097ed3aa3",
+        "30c4c973-289b-4ae5-a7ac-b6a0ff97bf29",
+        "35bbb98c-8ad6-4494-8b01-2baebccad85d",
+        "45806219-9dba-46de-aa4e-59d73184b7e0",
+        "5a31d453-0386-4a75-9a03-37335546c204",
+        "6464e7d1-0a0e-4aed-aff3-ba0309bbdbec"
+      ]
+    },
+    "boolean": {
+      "revision": 50,
+      "total": 1250,
+      "page": 0,
+      "ids": [
+        "00c41d66-2370-4af4-881a-4df1fa45d042",
+        "00cf2e7e-831f-4ca4-919a-05b32c9bfc68",
+        "00f0dabc-908e-48ef-b8c6-7cd64e4e1471",
+        "00f157fb-a347-47cd-bcfb-5fc5eb42239d",
+        "02323cae-4fc1-40ab-8b4d-d47738a02c76",
+        "02426ece-dcd4-4b5c-a832-aa66c8cbc9b8",
+        "024652e8-f651-4feb-98fd-12dd9e024ed4",
+        "02a9b45e-47b4-4b0e-8e18-9f196ca9f78b",
+        "02bdf1b9-a3da-4370-a5dc-78615bf18c38",
+        "02d59e70-4443-4dc0-a024-76ff900bcfda"
+      ]
+    },
+    "deep": {
+      "revision": 50,
+      "total": 10000,
+      "page": 500,
+      "ids": [
+        "01b91294-8744-428c-8a51-8d2b9a4717d7",
+        "025840ba-ddaa-414e-a6f8-d02083fe57c9",
+        "035bf343-024f-4eed-acd1-7d7c0df5b5c4",
+        "03bb50f7-d2a8-4caf-8d3b-4a2faa49bb5b",
+        "03d847a5-7048-430f-b324-5544c1bb38af",
+        "05c6f793-8184-4dd9-a5dd-d6b7ac5e3847",
+        "0654c56f-b224-409e-bb8a-786fa3231147",
+        "071d920c-db11-483e-baf1-b6cd6d744dc6",
+        "0aeadd52-b078-4105-a3a2-62d0c3d7d9e4",
+        "0c64c178-3a22-438b-b1c3-f99effa6c9b6"
+      ]
+    },
+    "empty": {
+      "revision": 50,
+      "total": 0,
+      "page": 0,
+      "ids": []
+    }
+  },
+  "metrics": {
+    "cold/browse": {
+      "n": 1,
+      "p50_ms": 217.642,
+      "p95_ms": 217.642,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/chinese_hot": {
+      "n": 1,
+      "p50_ms": 208.115,
+      "p95_ms": 208.115,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/english_phrase": {
+      "n": 1,
+      "p50_ms": 91.343,
+      "p95_ms": 91.343,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/rare": {
+      "n": 1,
+      "p50_ms": 23.49,
+      "p95_ms": 23.49,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/doi": {
+      "n": 1,
+      "p50_ms": 15.066,
+      "p95_ms": 15.066,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/author_institution": {
+      "n": 1,
+      "p50_ms": 37.798,
+      "p95_ms": 37.798,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/boolean": {
+      "n": 1,
+      "p50_ms": 39.442,
+      "p95_ms": 39.442,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/deep": {
+      "n": 1,
+      "p50_ms": 15.459,
+      "p95_ms": 15.459,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/empty": {
+      "n": 1,
+      "p50_ms": 10.822,
+      "p95_ms": 10.822,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "first/statistics": {
+      "n": 1,
+      "p50_ms": 476.61,
+      "p95_ms": 476.61,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/chinese_hot": {
+      "n": 100,
+      "p50_ms": 7.777,
+      "p95_ms": 9.988,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/english_phrase": {
+      "n": 100,
+      "p50_ms": 5.332,
+      "p95_ms": 8.231,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/rare": {
+      "n": 100,
+      "p50_ms": 4.643,
+      "p95_ms": 5.867,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/doi": {
+      "n": 100,
+      "p50_ms": 3.995,
+      "p95_ms": 4.676,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/author_institution": {
+      "n": 100,
+      "p50_ms": 4.187,
+      "p95_ms": 5.16,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/boolean": {
+      "n": 100,
+      "p50_ms": 3.72,
+      "p95_ms": 5.479,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/deep": {
+      "n": 100,
+      "p50_ms": 3.322,
+      "p95_ms": 4.694,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-1/empty": {
+      "n": 100,
+      "p50_ms": 3.038,
+      "p95_ms": 4.636,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/chinese_hot": {
+      "n": 100,
+      "p50_ms": 22.248,
+      "p95_ms": 31.311,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/english_phrase": {
+      "n": 100,
+      "p50_ms": 25.861,
+      "p95_ms": 37.418,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/rare": {
+      "n": 100,
+      "p50_ms": 25.3,
+      "p95_ms": 39.075,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/doi": {
+      "n": 100,
+      "p50_ms": 18.596,
+      "p95_ms": 27.459,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/author_institution": {
+      "n": 100,
+      "p50_ms": 17.824,
+      "p95_ms": 25.007,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/boolean": {
+      "n": 100,
+      "p50_ms": 15.541,
+      "p95_ms": 22.987,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/deep": {
+      "n": 100,
+      "p50_ms": 15.787,
+      "p95_ms": 24.056,
+      "errors": 0,
+      "timeouts": 0
+    },
+    "warm-20/empty": {
+      "n": 100,
+      "p50_ms": 16.032,
+      "p95_ms": 21.532,
+      "errors": 0,
+      "timeouts": 0
+    }
+  },
+  "matchesBaseline": {
+    "chinese_hot": true,
+    "english_phrase": true,
+    "rare": true,
+    "doi": true,
+    "author_institution": true,
+    "boolean": true,
+    "deep": true,
+    "empty": true
+  }
+}

@@ -9,9 +9,12 @@
   <link rel="stylesheet" href="portal.css">
   <link rel="stylesheet" href="workspace.css">
   <link rel="stylesheet" href="migration.css">
+  <link rel="stylesheet" href="workspace-extra.css">
   <script defer src="constellation.js"></script>
   <script defer src="paper-tools.js"></script>
   <script type="module" src="account.js"></script>
+  <link rel="stylesheet" href="preferences.css">
+  <script defer src="preferences.js"></script>
 </head>
 <body class="account-page">
   <a class="skip-link" href="#account-main">跳到主要内容</a>
@@ -30,6 +33,7 @@
   <main class="account-main" id="account-main" tabindex="-1">
     <noscript>请在浏览器中启用 JavaScript 以使用账号工作台。</noscript>
     <p class="loading-state" role="status">正在读取登录状态…</p>
+    <section id="research-card" class="desk-panel" hidden></section>
     <section class="auth-shell" id="auth-panel" aria-labelledby="auth-heading" hidden>
       <div class="auth-cover">
         <div class="constellation" aria-hidden="true"></div>
@@ -83,6 +87,7 @@
           <button class="primary-button" type="submit" data-icon="next" disabled>注册账号</button>
         </form>
         <p class="form-message" id="auth-message" role="status" aria-live="polite"></p>
+        <details class="recovery"><summary>忘记密码？</summary><div></div></details>
         <nav class="auth-switch" aria-label="账号操作">
           <p hidden>已有账号？<a href="#login" id="login-tab">登录</a></p>
           <p>还没有账号？<a href="#register" id="register-tab">注册</a></p>
@@ -109,6 +114,14 @@
         </div>
         <button class="secondary-button" type="button" id="logout" data-icon="logout">退出登录</button>
       </div>
+      <nav class="hub-links" aria-label="研究空间">
+        <a href="lists.html" data-catalog-nav data-icon="library">专题书单</a>
+        <a href="community.html" data-catalog-nav data-icon="nodes">研究协作</a>
+        <a href="study.html" data-catalog-nav data-icon="reading">研究工具</a>
+        <a href="relations.html?view=desk" data-catalog-nav data-icon="outcomes">科研关联审核</a>
+        <a href="relations.html?view=requests" data-catalog-nav data-icon="searches">全文请求</a>
+        <a href="relations.html?view=monitor" data-catalog-nav data-icon="statistics" id="monitor-link" hidden>运行监控</a>
+      </nav>
       <div class="workspace-grid">
         <nav class="desk-nav" aria-label="工作台功能">
           <div class="desk-nav-group">

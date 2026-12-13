@@ -106,6 +106,9 @@ public class SearchIndexService implements ApplicationRunner {
     }
     public record Ranking(String sql,List<Object> args) {}
     public Ranking ranking(long revision,boolean simulated,List<String> terms) {
+        return ranking(revision,simulated,terms,false);
+    }
+    Ranking ranking(long revision,boolean simulated,List<String> terms,boolean bulk) {
         String marks=String.join(",",Collections.nCopies(terms.size(),"?"));
         String visible="d.revision<=? AND (d.valid_to IS NULL OR d.valid_to>?) AND d.simulated=? AND d.searchable AND NOT EXISTS(SELECT 1 FROM work_merge m WHERE m.source_id=d.work_id AND m.revision<=?)";
         var scope=List.<Object>of(revision,revision,simulated,revision);
@@ -125,6 +128,18 @@ public class SearchIndexService implements ApplicationRunner {
             cases.add("WHEN ? THEN CAST(? AS DOUBLE PRECISION)");
             args.add(term);
             args.add(Math.log(1.0+(n-df+0.5)/(df+0.5)));
+        }
+        // For a common single term avoid a correlated subquery per matching document.
+        // (term,work_id,revision) is unique, so one posting is the complete BM25 sum.
+        if(bulk) {
+            if(terms.size()!=1) throw new IllegalArgumentException("Expected one term");
+            args.add(population.averageLength());args.add(terms.getFirst());
+            return new Ranking("""
+                SELECT t.work_id,t.revision,(CASE t.term %s END)*(t.weighted_tf*2.2)
+                    /(t.weighted_tf+1.2*(0.25+0.75*d.token_count/CAST(? AS DOUBLE PRECISION))) AS bm25
+                FROM search_term t JOIN search_document d ON d.work_id=t.work_id AND d.revision=t.revision
+                WHERE t.term=?
+                """.formatted(String.join(" ",cases)),args);
         }
         String sql="""
             SELECT SUM((CASE t.term %s END)*(t.weighted_tf*2.2)

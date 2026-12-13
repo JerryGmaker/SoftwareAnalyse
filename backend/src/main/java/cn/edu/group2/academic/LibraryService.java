@@ -72,7 +72,8 @@ public class LibraryService {
         String order = favorites ? "l.saved_at" : "l.read_at";
         var rows = db.rows("""
             SELECT l.work_id AS entry_id, %s, w.id,w.title,w.type,w.doi,w.venue,w.year,w.date_value,w.simulated,w.lifecycle_state,
-                   w.identifier,w.oa_status,w.citation_count,w.details_json
+                   w.identifier,w.identifier_type,w.oa_status,w.citation_count,w.details_json,w.primary_source_name,
+                   w.revision AS content_revision,(SELECT revision FROM catalog_release WHERE id=1) AS revision
             FROM %s l LEFT JOIN work_redirect_current r ON r.source_id=l.work_id
             LEFT JOIN work w ON w.id=COALESCE(r.target_id,l.work_id) AND w.lifecycle_state<>'DELETED'
             %s ORDER BY %s DESC,l.work_id LIMIT ? OFFSET ?
@@ -161,6 +162,7 @@ public class LibraryService {
         if (progress != null) {
             if (db.update("UPDATE library_reading SET progress=? WHERE user_id=? AND work_id=?", progress, user, work) == 0)
                 throw ApiException.notFound();
+            db.update("UPDATE lab_plan SET progress=?,updated_at=? WHERE user_id=? AND entry_id=?",progress,Db.now(),user,work);
         } else {
             long now = Db.now();
             if (db.update("UPDATE library_reading SET read_at=? WHERE user_id=? AND work_id=?", now, user, work) == 0)
@@ -172,6 +174,22 @@ public class LibraryService {
 
     @Transactional
     public Object search(String user, Map<String,List<String>> input) {
+        String query = validatedQuery(input);
+        String hash = AuthService.hash(query);
+        lock(user);
+        long now = Db.now();
+        if (db.update("UPDATE library_search SET searched_at=? WHERE user_id=? AND query_hash=?", now, user, hash) == 0) {
+            db.update("INSERT INTO library_search(user_id,query_hash,query_string,searched_at) VALUES(?,?,?,?)", user, hash, query, now);
+            db.update("""
+                DELETE FROM library_search WHERE user_id=? AND query_hash IN (
+                    SELECT query_hash FROM library_search WHERE user_id=? ORDER BY searched_at DESC,query_hash OFFSET 100 ROWS
+                )
+                """, user, user);
+        }
+        return Map.of("saved", true);
+    }
+
+    String validatedQuery(Map<String,List<String>> input) {
         // Only store validated catalog controls, never an arbitrary destination, token, page
         // or pinned release. Replaying the search always starts from the latest first page.
         var filters = new LinkedMultiValueMap<String,String>();
@@ -195,19 +213,7 @@ public class LibraryService {
             filters.remove(key);
         }
         catalog.requestQuery(filters);
-        String hash = AuthService.hash(query.toString());
-        lock(user);
-        long now = Db.now();
-        if (db.update("UPDATE library_search SET searched_at=? WHERE user_id=? AND query_hash=?", now, user, hash) == 0) {
-            db.update("INSERT INTO library_search(user_id,query_hash,query_string,searched_at) VALUES(?,?,?,?)",
-                user, hash, query.toString(), now);
-            db.update("""
-                DELETE FROM library_search WHERE user_id=? AND query_hash IN (
-                    SELECT query_hash FROM library_search WHERE user_id=? ORDER BY searched_at DESC,query_hash OFFSET 100 ROWS
-                )
-                """, user, user);
-        }
-        return Map.of("saved", true);
+        return query.toString();
     }
 
     @Transactional

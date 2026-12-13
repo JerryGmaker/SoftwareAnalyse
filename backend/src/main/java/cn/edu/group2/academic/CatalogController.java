@@ -32,12 +32,17 @@ public class CatalogController {
     @PostMapping("/works/expansions")
     Object expand(@RequestBody ExpansionRequest request) {return Map.of("queries",searchAgent.expand(request.q()));}
     @GetMapping("/papers/search-expansions") Object searchExpansions(@RequestParam String q) {return SearchExpansion.suggest(FederatedPaperSearch.validate(q));}
-    @PostMapping("/papers/external-search") Object externalSearch(@RequestBody FederatedPaperSearch.Query query) {return external.search(query);}
+    @PostMapping("/papers/external-search") Object externalSearch(@RequestBody FederatedPaperSearch.Query query,jakarta.servlet.http.HttpServletResponse response) {
+        return SearchTrace.measure(response,"external",()->external.search(query));
+    }
     @GetMapping("/papers/resolve") Object resolve(@RequestParam String doi,@RequestParam(defaultValue="real") String dataset,@RequestParam(required=false) Long revision) {
         return papers.resolve(doi,catalog.query("","","","","",null,null,dataset,"relevance",0,20,revision));
     }
     @GetMapping({"/works","/statistics"})
-    Object search(jakarta.servlet.http.HttpServletRequest request,@RequestParam MultiValueMap<String,String> parameters) {
+    Object search(jakarta.servlet.http.HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response,@RequestParam MultiValueMap<String,String> parameters) {
+        return SearchTrace.measure(response,request.getRequestURI().endsWith("statistics")?"statistics":"catalog",()->read(request,parameters));
+    }
+    private Object read(jakarta.servlet.http.HttpServletRequest request,MultiValueMap<String,String> parameters) {
         boolean progress="respond-async".equalsIgnoreCase(request.getHeader("Prefer"));
         if(request.getRequestURI().endsWith("statistics")) return statistics(catalog.requestQuery(parameters),progress);
         boolean preferred=SearchCriteria.bool(parameters,"preferExact",false);
@@ -46,6 +51,7 @@ public class CatalogController {
         filters.remove("preferExact");
         filters.remove("quick");
         var query=catalog.requestQuery(filters);
+        SearchTrace.mark("validate");
         Map<String,Object> result=null;
         if(quick) {
             try {result=catalog.quickSearch(query,preferred);}

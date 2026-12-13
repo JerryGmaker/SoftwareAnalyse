@@ -145,6 +145,7 @@ final class SearchExpansion {
         "请问|如何|怎样|怎么|为什么|有哪些|能否|是否|使用|利用|通过|基于|评估|评价|提高|提升|改善|应用于|进行|之间|关系|什么|方法|[在和与的用对中吗把去]" +
         "|\\b(?:how|what|why|which|can|could|does|do|is|are|we|i|a|an|the|to|in|on|and|with|for|use|using|evaluate|improve)\\b|[?？,，。]");
     private static final Map<String,List<String>> EQUIVALENTS=new HashMap<>();
+    static List<List<String>> concepts() {return TERMS;}
     private static final Pattern TERM_PAIR;
     static {
         // Only the first two entries are equivalent. Related suggestions must remain opt-in.

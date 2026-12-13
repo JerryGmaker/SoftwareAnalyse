@@ -14,6 +14,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.jsoup:jsoup:1.24.1'
     implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
@@ -44,7 +46,9 @@ tasks.named('test') {
     jacoco.enabled = coverageEnabled
     jacoco.includes = ['cn.edu.group2.academic.*']
     useJUnitPlatform()
-    maxHeapSize = '512m'
+    // The full suite boots multiple isolated catalogs. Bound the Spring context cache as well as the test heap.
+    maxHeapSize = '1024m'
+    systemProperty 'spring.test.context.cache.maxSize', '6'
     // Integration tests drive the worker explicitly against a local mock source.
     systemProperty 'app.crawl.worker-enabled', 'false'
     systemProperty 'app.statistics.worker-enabled', 'false'

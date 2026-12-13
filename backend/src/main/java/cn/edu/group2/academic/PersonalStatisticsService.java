@@ -42,6 +42,7 @@ public class PersonalStatisticsService {
         result.put("statistics",catalog.aggregate(query,confirmed));
         result.put("candidateTotal",db.count("SELECT COUNT(*) FROM work_revision w WHERE "+candidates.sql(),candidates.args().toArray()));
         result.put("confirmationAsOf",Db.now());
+        result.put("cardPublished",db.count("SELECT COUNT(*) FROM desk_resume r JOIN portal_binding p ON p.user_id=r.user_id WHERE p.scholar_id=? AND r.published=TRUE",id)>0);
         result.put("notes","确认关系按当前有效科研身份、门户授权及成果关联计算；候选仅为来源署名，不代表已确认贡献。目录题录固定在所选版本，撤销关联立即影响分区和个人统计。私有标签、说明和申请材料不公开。");
         return result;
     }

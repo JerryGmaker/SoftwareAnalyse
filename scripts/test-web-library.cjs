@@ -57,15 +57,40 @@ async function testLibrary(browser, origin) {
     await button('已收藏').waitFor();
     await page.goto(desk);
     await heading('我的收藏（1）');
-    await page.getByLabel('导出格式').selectOption('csv');
-    const [csv] = await Promise.all([page.waitForEvent('download'), button('导出 1 条').click()]);
-    assert.match(csv.suggestedFilename(), /\.csv$/);
-    const chunks = [];
-    for await (const chunk of await csv.createReadStream()) chunks.push(chunk);
-    assert.ok(Buffer.concat(chunks).toString('utf8').includes(title.replaceAll('"','""')));
+    // F6. Every format exports this selection, without leaking private tags or notes.
+    for (const [format,ext,signature] of [
+      ['csv','csv',/目录版本.*原始标识/],['xlsx','xlsx',/^PK/],
+      ['bib','bib',/^@(article|misc)\{work/],['ris','ris',/^TY  - JOUR/],
+      ['apa','txt',/\((?:\d{4}|n\.d\.)\)/],['gb','txt',/^\[1\].*\[J\]/]
+    ]) {
+      await page.getByLabel('导出格式').selectOption(format);
+      const [file] = await Promise.all([page.waitForEvent('download'), button('导出 1 条').click()]);
+      assert.ok(file.suggestedFilename().endsWith('.'+ext));
+      const chunks = [];
+      for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+      const data=Buffer.concat(chunks).toString('utf8');
+      assert.match(data,signature);
+      if (format==='csv') {
+        assert.ok(data.includes(title.replaceAll('"','""')));
+        assert.match(data,/演示数据/);
+        assert.match(data,/"目录版本","原始标识","来源","题录版本"/);
+        assert.match(data,/"演示数据","[^"]+","\d+","[^"]*","[^"]*","\d+","ACTIVE"/);
+      }
+      if (['ris','bib','apa','gb'].includes(format)) assert.match(data,/目录 R\d+ · 题录 R\d+/);
+      if (format==='ris') assert.ok(data.includes('TI  - '+title));
+    }
     await item.getByText('整理收藏').click();
     await item.getByLabel('文件夹（可输入新名称）').fill('课题 A');
     await item.getByLabel('标签（用逗号分隔）').fill('方法，重点,方法');
+    // N5. Theme and language changes must preserve an unsaved folder and tags.
+    await page.locator('.pref-trigger').click();
+    await page.locator('.pref-panel [data-theme="light"]').click();
+    await page.locator('.pref-panel [data-language="en"]').click();
+    assert.equal(await item.getByLabel('Folder (or new name)').inputValue(),'课题 A');
+    await page.locator('.pref-panel [data-language="zh-CN"]').click();
+    await page.locator('.pref-panel [data-theme="dark"]').click();
+    await page.keyboard.press('Escape');
+    assert.equal(await item.getByLabel('标签（用逗号分隔）').inputValue(),'方法，重点,方法');
     await button('保存分类').click();
     await item.getByText('课题 A · #方法 · #重点').waitFor();
     await page.getByLabel('按文件夹筛选').selectOption('f:课题 A');
@@ -81,6 +106,12 @@ async function testLibrary(browser, origin) {
     await item.getByLabel('进度（%）').fill('65');
     await button('保存进度').click();
     await item.getByText('已读 65% · 更新进度').waitFor();
+    // F5. A progress change in the legacy reading history appears in the new plan editor.
+    await button('我的收藏').click();
+    await item.getByRole('link',{name:'笔记与计划'}).click();
+    const record = page.locator('.lab-record').first();
+    await record.getByText('添加阅读计划',{exact:true}).click();
+    assert.equal(await record.getByLabel('进度（%）').inputValue(),'65');
     await button('检索历史').click();
     await heading('检索历史（0）');
     await clickAndWait('search', () => page.goto(home));
@@ -120,7 +151,7 @@ async function testLibrary(browser, origin) {
     await button('清空检索历史').click();
     await heading('检索历史（0）');
     assert.deepEqual(errors, []);
-    return 'PASS 游客与跨账号隔离、收藏分类与 CSV 导出、阅读进度、重复检索与历史清理、重新登录后的服务端持久化';
+    return 'PASS 游客与跨账号隔离、六种导出、切换偏好保留输入、收藏分类、进度与计划同步、重复检索与历史清理、重新登录后的服务端持久化';
   } catch (error) {
     const notices = await page.locator('[role=status]:visible').allInnerTexts();
     throw new Error([error.message,...notices,...errors].filter(Boolean).join('\n'), {cause:error});
@@ -132,7 +163,7 @@ module.exports = testLibrary;
 if (require.main === module) {
   const {chromium} = require('playwright');
   (async () => {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
     try { console.log(await testLibrary(browser, process.argv[2])); }
     finally { await browser.close(); }
   })().catch(error => { console.error(error); process.exitCode = 1; });

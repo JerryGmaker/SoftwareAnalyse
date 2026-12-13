@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require('playwright');
-const {build, citation} = require('../frontend/web/paper-tools.js');
+const {build, citation, workbook} = require('../frontend/web/paper-tools.js');
 
 async function run() {
   const work = {id:'w1',type:'PAPER',year:2026,doi:'10.5555/abc',title:'Graph & 分析',
@@ -13,6 +13,13 @@ async function run() {
   assert.match(citation(work,'gb'),/\[1\].*分析\[J\]\. Lab, 2026, 3\(2\): 1-9/);
   assert.ok(citation(work,'bib').includes('Graph \\& 分析'));
   assert.match(citation(work,'ris'),/AU  - Alex Wilson\r\nAU  - 杨一/);
+  const versioned={...work,revision:12,contentRevision:7,primarySourceName:'Catalog A',sourceKey:'origin-47'};
+  for(const fmt of ['csv','xlsx','bib','ris','apa','gb']){
+    const exported=await build([versioned],fmt).text();
+    for(const value of ['Catalog A','origin-47','12','7'])assert.ok(exported.includes(value),fmt+' '+value);
+  }
+  const mixed=await workbook([['meta',1],Array(28).fill('a')]).text();
+  assert.ok(mixed.includes('ref="A1:AB2"') && mixed.includes('<c r="AB2"'));
   assert.match(await build([{...work,title:'   =1+1,"hi"'}],'csv').text(),/"'=1\+1,""hi"""/);
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
   try {
@@ -39,13 +46,14 @@ async function run() {
       if (p === '/api/works') return route.fulfill({json:{revision:3,dataset:'real',size:10,page:0,total:2,
         items:[work,{...work,id:'w2',title:'Excluded second title'}]}});
       if (p === '/api/works/w1') return route.fulfill({json:{...work,revision:3}});
+      if (p === '/api/works/selection') return route.fulfill({json:[work]});
       if (p.endsWith('/connections')) return route.fulfill({json:{citing:[{id:'w2',title:'Citing article'}],related:[]}});
       return route.abort();
     });
     await page.goto(home);
     await page.locator('.choose-work').first().check();
     await page.locator('.batch-tools select').selectOption('csv');
-    const [csv] = await Promise.all([page.waitForEvent('download'),page.locator('.batch-tools button').click()]);
+    const [csv] = await Promise.all([page.waitForEvent('download'),page.locator('.batch-tools .export-bar button').click()]);
     const data = await fs.readFile(await csv.path(),'utf8');
     assert.ok(data.includes(work.title) && !data.includes('Excluded second title'));
     await page.locator('.result-link').first().click();
